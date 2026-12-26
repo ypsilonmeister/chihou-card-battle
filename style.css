@@ -26,3 +26,6 @@
 .boardline:has(.cb-moment:not([hidden])) .headline{display:none}
 #momentSlot,.cb-moment{--cb-moment-bg:#183839;--cb-moment-combo:#ffda8c;--cb-moment-comeback:#9ce8d8}
 @media(max-width:650px){#momentSlot .cb-moment{padding:3px 5px;gap:4px}#momentSlot .cb-moment__title{font-size:12px}#momentSlot .cb-moment__detail{font-size:10px}}
+
+/* 読み上げ専用の欄がページの末尾に置かれて、縦スクロールを生まないようにする */
+.cb-feedback-live,.cb-moment-live{position:fixed!important;top:0;left:0}
