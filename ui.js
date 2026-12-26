@@ -27,7 +27,7 @@
  $('closeSheet').onclick=()=>close();sheet.onclick=e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}};
  function goHome(){clearTimeout(timer);timer=null;close(false);m=null;v=null;snapshot=null;last='';$('floats').replaceChildren();$('board').hidden=true;$('departure').hidden=false;$('depart').focus({preventScroll:true});}
  function rider(p,id){
- const r=p.resources;return '<article class="rider '+id+'" aria-label="'+(id==='you'?'あなた':'ライバル')+'"><div class="rhead"><img src="'+img(id==='you'?'portrait-player':'portrait-rival')+'" alt=""><div><b>'+(id==='you'?'あなた':'ライバル')+'</b><small>'+D.types[p.type].name+'の切符'+(id==='cpu'?' ・ '+A.styles[v.profile]:'')+'</small></div></div><div class="meterlabel">方言濃度 <strong data-metric="'+id+':dialect">'+r.dialect+'</strong> / 100</div><div class="track"><i style="width:'+r.dialect+'%"></i></div><div class="stats">'+[['adapt','適応'],['love','地元愛'],['cash','帰省費'],['visits','帰省']].map(([k,n])=>'<span>'+n+'<b data-metric="'+id+':'+k+'">'+r[k]+(k==='visits'?'回':'')+'</b></span>').join('')+'</div></article>';
+ const r=p.resources;const warning=p.regularReturnInRange?'<span class="returnwarning" data-return-range title="今の運賃なら普通列車で凱旋条件を満たします。次の朝刊で運賃が変わることがあります。">普通列車で凱旋圏</span>':'';return '<article class="rider '+id+'" aria-label="'+(id==='you'?'あなた':'ライバル')+'"><div class="rhead"><img src="'+img(id==='you'?'portrait-player':'portrait-rival')+'" alt=""><div><b>'+(id==='you'?'あなた':'ライバル')+'</b><small>'+D.types[p.type].name+'の切符'+(id==='cpu'?' ・ '+A.styles[v.profile]:'')+'</small></div></div><div class="meterlabel">方言濃度 <strong data-metric="'+id+':dialect">'+r.dialect+'</strong> / 100</div><div class="track"><i style="width:'+r.dialect+'%"></i></div><div class="stats">'+[['adapt','適応'],['love','地元愛'],['cash','帰省費'],['visits','帰省']].map(([k,n])=>'<span>'+n+'<b data-metric="'+id+':'+k+'">'+r[k]+(k==='visits'?'回':'')+'</b></span>').join('')+'</div>'+warning+'</article>';
  }
  function render(){if(!m)return;v=m.view();$('round').textContent=String(v.round).padStart(2,'0');$('eventName').textContent=v.event.name;$('eventText').textContent=v.event.desc;$('riders').innerHTML=rider(v.you,'you')+rider(v.rival,'cpu');
  $('headline').textContent=last;$('turnBadge').textContent=v.over?'終着':v.active==='you'?'あなたの手番':'相手の手番';
@@ -38,7 +38,7 @@
  $('nextLoss').textContent=v.over?'対戦終了':'手番終了：方言 −'+T.decay;
  if(snapshot&&motion){const chips=[];for(const [k,l] of [['you','自'],['rival','相']])for(const x of ['dialect','adapt','love']){const d=v[k].resources[x]-snapshot[k].resources[x];if(d)chips.push('<span class="delta '+(d<0?'minus':'')+'">'+l+' '+D.metrics[x]+' '+signed(d)+'</span>');}if(chips.length){$('floats').innerHTML=chips.join('');clearTimeout(render.ff);render.ff=setTimeout(()=>$('floats').replaceChildren(),1900);}}
  const r=v.you.resources,dualOK=[r.visits>=1,r.adapt>=T.dualAdapt,r.love>=T.dualLove,r.dialect>=T.dualDialect].filter(Boolean).length;
- $('targets').innerHTML='<span><i></i>成り上がり　<b>'+r.adapt+'/'+T.rise+'</b></span><span><i></i>凱旋Uターン　<b>'+r.love+'/'+T.return+'</b></span><span><i></i>二拠点　<b>'+dualOK+'/4</b> · R'+T.dualRound+'〜</span>';
+ $('targets').innerHTML='<span><i></i>成り上がり　<b>'+r.adapt+'/'+T.rise+'</b></span><span><i></i>凱旋　愛<b>'+r.love+'/'+T.return+'</b>・帰省<b>'+r.visits+'/'+T.returnVisits+'回</b></span><span><i></i>二拠点　<b>'+dualOK+'/4</b> · R'+T.dualRound+'〜</span>';
  snapshot=v;
  }
  function wakeCPU(){
@@ -53,19 +53,19 @@
   const p=v.you.resources,o=v.rival.resources;const display=Object.entries(c.delta).map(([k,value])=>{
    const opp=k.startsWith('opp'),real=k==='oppDialect'?'dialect':k==='oppAdapt'?'adapt':k,from=(opp?o:p)[real],to=Math.max(0,Math.min(real==='cash'||real==='visits'?99:100,from+value));return '<span class="'+(value<0?'minus':'')+'">'+(opp?'相手の':'')+D.metrics[real]+' '+from+'→'+to+'</span>';
   }).join('');
-  const home=c.kind==='trip';open((home?'往復乗車券':D.labels[c.kind]+'札')+' ／ CARD DETAIL','<img class="fullart" src="'+img(D.artId(c.id))+'" alt=""><h2 id="sheetTitle">'+c.name+'</h2><p>'+c.flavor+'</p><div class="effectchips">'+display+'</div><p class="actiondesc">'+(home?'帰省は往復で1手番。帰省した時点で地元愛'+T.return+'以上なら凱旋Uターン勝利。それ以外は方言が自然減し、相手の手番へ。'+(c.id==='nightbus'?' 次の自分の行動力は2。':''):'消費する行動力：'+c.ap+'（現在 '+p.ap+'）')+'</p><p>'+(!c.ok?c.reason:'')+'</p><div class="dialogbuttons"><button id="back">戻る</button><button class="primary" id="activate" '+(!c.ok?'disabled':'')+'>'+(home?'往復切符を使う':'この札を使う')+'</button></div>');$('back').onclick=()=>close();$('activate').onclick=()=>apply(()=>c.id==='regular'?m.trip():m.play(c.uid),c.name+'を使った。');
+  const home=c.kind==='trip';open((home?'往復乗車券':D.labels[c.kind]+'札')+' ／ CARD DETAIL','<img class="fullart" src="'+img(D.artId(c.id))+'" alt=""><h2 id="sheetTitle">'+c.name+'</h2><p>'+c.flavor+'</p><div class="effectchips">'+display+'</div><p class="actiondesc">'+(home?'今回は'+(p.visits+1)+'回目の帰省。往復で1手番を使います。'+T.returnVisits+'回目以降、到着時の地元愛が'+T.return+'以上なら凱旋Uターン勝利。決着しなければ、自分の方言が自然減し、相手の手番へ。'+(c.id==='nightbus'?' 次の自分の行動力は2。':''):'消費する行動力：'+c.ap+'（現在 '+p.ap+'）')+'</p><p>'+(!c.ok?c.reason:'')+'</p><div class="dialogbuttons"><button id="back">戻る</button><button class="primary" id="activate" '+(!c.ok?'disabled':'')+'>'+(home?'往復切符を使う':'この札を使う')+'</button></div>');$('back').onclick=()=>close();$('activate').onclick=()=>apply(()=>c.id==='regular'?m.trip():m.play(c.uid),c.name+'を使った。');
  }
  $('hand').onclick=e=>{const b=e.target.closest('[data-iid]');if(b){const c=v.you.hand.find(i=>i.uid===b.dataset.iid);if(c)detail(c);}};
  $('trip').onclick=()=>detail({id:'regular',name:'普通列車で帰省',kind:'trip',flavor:'次の手番まで、あなたは往復の途中。',...v.legal.trip});
  $('end').onclick=()=>{if(v.over){result();return;}if(v.active!=='you')return;apply(()=>m.end(),'手番を終えた。ライバルの番。');};
  function goals(){const r=v?.you.resources;return [
  ['成り上がり','東京適応 '+T.rise+' に到達。',r&&r.adapt+' / '+T.rise],
- ['凱旋Uターン','帰省の回復後に地元愛 '+T.return+' 以上。地元愛だけでは勝てない。',r&&r.love+' / '+T.return],
+ ['凱旋Uターン','帰省'+T.returnVisits+'回目以降の到着時に地元愛 '+T.return+' 以上。初めての帰省では、地元愛が十分でも凱旋にはなりません。',r&&('地元愛 '+r.love+' / '+T.return+' ・ 帰省 '+r.visits+' / '+T.returnVisits+'回')],
  ['二拠点生活','R'+T.dualRound+'以降に、帰省1回・適応'+T.dualAdapt+'・地元愛'+T.dualLove+'・方言'+T.dualDialect+'を同時に満たす。',null],
  ['方言の決着','いずれかの方言が0なら、その人の負け。',null]
- ].map(([t,x,y])=>'<div class="goalline"><b>'+t+'</b> '+(y?'<small>現在 '+y+'</small>':'')+'<br>'+x+'</div>').join('');}
+ ].map(([t,x,y])=>'<div class="goalline"><b>'+t+'</b> '+(y?'<small>現在 '+y+'</small>':'')+'<br>'+x+'</div>').join('')+'<p>「普通列車で凱旋圏」は、相手が今の運賃で普通列車に乗る場合の目安。表示がなくても、手札の割引切符や《年末の帰省》なら届くことがあります。</p>';}
  $('goals').onclick=()=>open('ROUTE GUIDE','<h2 id="sheetTitle">行き先は、ひとつじゃない。</h2>'+goals());
- $('help').onclick=()=>open('乗車案内 ／ HOW TO PLAY','<h2 id="sheetTitle">初めて乗る方へ</h2><p>あなたとライバルはそれぞれ、ふるさとから東京へ。方言濃度を守りながら、相手より先に自分の行き先にたどり着こう。</p><ol><li>朝刊の出来事は両者に影響します。</li><li>行動力3で、手札を選ぶ → 効果を確認 → 使う。複数枚使えます。</li><li>帰省するなら手番の最初に。帰省費を払うと1手番かけて往復します。</li><li>手番終了で自分の方言 −'+T.decay+'。残り手札の左端を1枚入れ替え、5枚まで補充。相手も同じです。</li></ol>'+goals()+'<p>R16が終わって決着しなければ引き分け。同じ出来事で両者が同時に条件達成した場合も引き分けです。</p>');
+ $('help').onclick=()=>open('乗車案内 ／ HOW TO PLAY','<h2 id="sheetTitle">初めて乗る方へ</h2><p>あなたとライバルはそれぞれ、ふるさとから東京へ。方言濃度を守りながら、相手より先に自分の行き先にたどり着こう。</p><ol><li>先手はあなた。後手のライバルは、切符の初期帰省費に＋'+T.secondFareBonus+'して出発します。朝刊の出来事は両者に影響します。</li><li>行動力3で、手札を選ぶ → 効果を確認 → 使う。複数枚使えます。</li><li>帰省するなら手番の最初に。帰省費を払うと1手番かけて往復します。</li><li>手番終了で自分の方言 −'+T.decay+'。残り手札の左端を1枚入れ替え、5枚まで補充。相手も同じです。</li></ol>'+goals()+'<p>R16が終わって決着しなければ引き分け。同じ出来事で両者が同時に条件達成した場合も引き分けです。</p>');
  $('log').onclick=()=>open('乗車記録 ／ JOURNAL','<h2 id="sheetTitle">対戦記録</h2><ol class="loglist">'+v.log.slice().reverse().map(x=>'<li>'+x+'</li>').join('')+'</ol><small>配札番号：'+v.seed+'</small>');
  $('restart').onclick=()=>{open('改札口','<h2 id="sheetTitle">出発前に戻りますか？</h2><p>この対戦の手札・記録はリセットされます。</p><div class="dialogbuttons"><button id="back">続ける</button><button id="confirmRestart" class="primary">戻る</button></div>');$('back').onclick=()=>close();$('confirmRestart').onclick=goHome;};
  function result(){const x=v.result;if(!x)return;last=(x.winner==='you'?'あなたの勝利':x.winner==='cpu'?'ライバルの勝利':'引き分け')+'：'+A.routes[x.route];$('headline').textContent=last;

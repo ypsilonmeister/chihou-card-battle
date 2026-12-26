@@ -2,7 +2,8 @@
 (function(g){
  const node=typeof module!=='undefined'&&module.exports;
  const E=node?require('./engine/engine.js'):g.CardBattleEngine,D=node?require('./cards.js'):g.ChihouData;
- const T={rise:60,return:60,dualRound:9,dualAdapt:29,dualLove:27,dualDialect:55,last:16,decay:3,hand:5};
+ const T={rise:60,return:60,returnVisits:2,dualRound:9,dualAdapt:29,dualLove:27,dualDialect:55,last:16,decay:3,hand:5,secondFareBonus:1};
+ const returnReady=(love,visits)=>love>=T.return&&visits>=T.returnVisits;
  const routes={rise:'成り上がり',return:'凱旋Uターン',dual:'二拠点生活',dialect:'方言の決着',timeout:'最終列車'};
  const styles={rise:'都会派',return:'帰郷派',pressure:'放送部',dual:'往来派'};
  const resource=(id,initial,max)=>({id,scope:'player',initial,min:0,max});
@@ -23,7 +24,7 @@
    const won=s.players.map(p=>{
     const v=p.resources;
     if(v.adapt>=T.rise)return 'rise';
-    if(tripFlag===p.id&&v.love>=T.return)return 'return';
+    if(tripFlag===p.id&&returnReady(v.love,v.visits))return 'return';
     if(s.turn>=T.dualRound&&v.adapt>=T.dualAdapt&&v.love>=T.dualLove&&v.dialect>=T.dualDialect&&v.visits>=1)return 'dual';
     return null;
    });
@@ -60,7 +61,7 @@
   };
   core=E.createGame({seed,players:[{id:'you'},{id:'cpu'}],rules,cardDefs:defs});
   for(const p of core.state.players){
-   const t=D.types[origins[p.id]];core.setResource(p,'cash',t.cash);core.setResource(p,'love',t.love);core.setResource(p,'adapt',t.adapt||0);
+   const t=D.types[origins[p.id]];core.setResource(p,'cash',t.cash+(p.id==='cpu'?T.secondFareBonus:0));core.setResource(p,'love',t.love);core.setResource(p,'adapt',t.adapt||0);
   }
   core.start();if(!core.state.over)core.advancePhase();
   function recycle(p){
@@ -114,12 +115,14 @@
    if(op.dialect+(d.oppDialect||0)<=0)return 1e5;
    const ownDual=core.state.turn>=T.dualRound&&v.visits+(d.visits||0)>=1&&v.adapt+cl('adapt')>=T.dualAdapt&&v.love+cl('love')>=T.dualLove&&v.dialect+cl('dialect')>=T.dualDialect;
    const oppWin=op.adapt+(d.oppAdapt||0)>=T.rise||(core.state.turn>=T.dualRound&&op.visits>=1&&op.adapt+(d.oppAdapt||0)>=T.dualAdapt&&op.love>=T.dualLove&&op.dialect+(d.oppDialect||0)>=T.dualDialect);
-   const ownWin=v.adapt+cl('adapt')>=T.rise||(c.kind==='trip'&&v.love+cl('love')>=T.return)||ownDual;
+   const ownWin=v.adapt+cl('adapt')>=T.rise||(c.kind==='trip'&&returnReady(v.love+cl('love'),v.visits+d.visits))||ownDual;
    if(oppWin)return ownWin?0:-1e5;
    if(ownWin)return 1e5;
    const w=style==='rise'?[2.9,.32,.35]:style==='pressure'?[.45,.38,1.9]:style==='dual'?[v.adapt<T.dualAdapt?1.65:.15,v.love<T.dualLove?1.6:.18,.25]:[.5,2,.2];
    let sc=w[0]*cl('adapt')+w[1]*cl('love')-w[2]*(d.oppDialect||0)+cl('dialect')*(v.dialect<=35?1.35:.12)+cl('cash')*(v.cash<4?1:.18);
    if(c.kind==='trip')sc-=8;
+   // A hometown specialist plans the first journey rather than hoarding love for an impossible first-visit win.
+   if(style==='return'&&c.kind==='trip'&&v.visits===0&&v.love>=20)sc+=25;
    if(style==='dual'&&v.visits===0&&v.love>=12&&c.kind==='trip')sc+=22;
    return sc/(c.kind==='trip'?2.9:Math.sqrt(c.ap||1));
   }
@@ -136,8 +139,10 @@
   function view(){
    const disp=p=>({type:origins[p.id],resources:{...p.resources},handCount:p.zones.hand.length});
    let you=disp(player);you.hand=player.zones.hand.map(i=>{const c=defs[i.defId],reason=check(player,c);return {...c,id:c.id,uid:i.uid,delta:changes(player,c),ok:!reason,reason};});
-   const why=check(player,regular);
-   return {seed,round:core.state.turn,active:core.currentPlayer().id,over:core.state.over,result:result?{...result}:null,event:defs[event],you,rival:disp(cpu),profile,used,legal:{trip:{ok:!why,reason:why,fare:fare(player,'regular'),delta:changes(player,regular)}},log:[...journal]};
+   const why=check(player,regular),rival=disp(cpu),ticket=changes(cpu,regular),r=rival.resources;
+   // Forecast only the public, ordinary fare under the current morning event. Do not inspect a rival ticket.
+   rival.regularReturnInRange=!core.state.over&&r.cash>=-ticket.cash&&returnReady(r.love+ticket.love,r.visits+ticket.visits);
+   return {seed,round:core.state.turn,active:core.currentPlayer().id,over:core.state.over,result:result?{...result}:null,event:defs[event],you,rival,profile,used,legal:{trip:{ok:!why,reason:why,fare:fare(player,'regular'),delta:changes(player,regular)}},log:[...journal]};
   }
   return {core,view,play:uid=>byUid(player,uid),trip:()=>act(player,regular),end:()=>{if(core.state.over||core.currentPlayer()!==player)return {ok:false,reason:'手番外です'};finishTurn();return {ok:true};},cpuTurn:()=>autoTurn(cpu,profile),autoHuman:style=>autoTurn(player,style||'rise')};
  }

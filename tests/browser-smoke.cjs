@@ -11,6 +11,7 @@ async function setup(browser,w,h,seed,type='mountain'){
 async function board(p,v){const shown=Number(await p.locator('#round').textContent());assert.equal(shown,v.round);
  for(const [id,k] of [['you','you'],['cpu','rival']])for(const m of ['dialect','adapt','love','cash','visits']){
   let got=parseInt(await p.locator('[data-metric="'+id+':'+m+'"]').textContent(),10);assert.equal(got,v[k].resources[m],id+':'+m);}
+ assert.equal(await p.locator('[data-return-range]').count(),Number(v.rival.regularReturnInRange));
  assert.deepEqual(await p.locator('#hand button').evaluateAll(a=>a.map(e=>e.dataset.iid)),v.you.hand.map(c=>c.uid));
 }
 async function layout(p,w,h){const g=await p.evaluate(()=>({sw:document.documentElement.scrollWidth,sh:document.documentElement.scrollHeight,broken:[...document.images].filter(i=>i.complete&&!i.naturalWidth).map(i=>i.src),els:['help','trip','end','goals','restart','hand','targets'].map(id=>({id,rect:(()=>{const b=document.getElementById(id).getBoundingClientRect();return [b.left,b.top,b.right,b.bottom]})()}))}));assert(g.sw<=w&&g.sh<=h,JSON.stringify(g));assert.deepEqual(g.broken,[]);for(const e of g.els){assert(e.rect[0]>=0&&e.rect[1]>=0&&e.rect[2]<=w+1&&e.rect[3]<=h+1,e.id+JSON.stringify(e.rect));}
@@ -27,18 +28,30 @@ async function match(browser,seed,type,style,route){const {p,m,errors}=await set
   const exp=m.view();if(exp.over){await p.locator('#newGame').waitFor();assert((await p.locator('#sheetTitle').textContent()).includes(A.routes[exp.result.route]));await board(p,exp);}
   else {await p.locator('#turnBadge').getByText('あなたの手番').waitFor();await board(p,exp);}
  }
+ if(route==='return')assert(m.view().you.resources.visits>=A.T.returnVisits);
  assert.equal(m.view().result.route,route);assert.equal(m.view().result.winner,'you');console.log('browser full match',seed,style,route,m.view().round);await snap(p,'ending-'+route);await p.locator('#newGame').click();assert(await p.locator('#departure').isVisible());assert.deepEqual(errors,[]);await p.close();
 }
 (async()=>{const exe=process.env.CHROMIUM_EXECUTABLE;const b=await chromium.launch({headless:true,...(exe?{executablePath:exe,args:['--no-sandbox','--disable-dev-shm-usage','--no-zygote']}: {})});
  try{for(const [w,h] of [[360,740],[390,844],[1363,936]]){
  const {p,errors,m}=await setup(b,w,h,1001);let v=m.view();await board(p,v);await layout(p,w,h);await snap(p,'board-'+w);
- await p.locator('#help').click();assert.match(await p.locator('#sheet').textContent(),/帰省/);await p.keyboard.press('Escape');assert(!(await p.locator('#sheet').isVisible()));
+ await p.locator('#help').click();assert.match(await p.locator('#sheet').textContent(),/後手のライバル/);await p.keyboard.press('Escape');assert(!(await p.locator('#sheet').isVisible()));
  const c=v.you.hand.find(c=>c.ok&&c.kind!=='trip');await p.locator('[data-iid="'+c.uid+'"]').click();assert.equal(await p.locator('#sheetTitle').textContent(),c.name);await snap(p,'detail-'+w);await p.locator('#activate').click();m.play(c.uid);await board(p,m.view());
  await p.locator('#trip').click();assert(!(await p.locator('#activate').isEnabled()));assert.match(await p.locator('#sheet').textContent(),/手番の最初/);await p.locator('#back').click();
  await p.locator('#log').click();assert((await p.locator('.loglist').textContent()).includes(c.name));await p.keyboard.press('Escape');
- await p.locator('#goals').click();assert.match(await p.locator('#sheet').textContent(),/二拠点/);await p.keyboard.press('Escape');
+ await p.locator('#goals').click();assert.match(await p.locator('#sheet').textContent(),/帰省2回目以降/);assert.match(await p.locator('#sheet').textContent(),/R9以降/);await p.keyboard.press('Escape');
  await p.locator('#restart').click();await p.locator('#confirmRestart').click();assert(await p.locator('#departure').isVisible());assert.deepEqual(errors,[]);await p.close();
  }
+ // From a naturally shuffled snow game, pass to the R9 warning. No injection of hand or state.
+ const danger=await setup(b,360,740,45,'snow');
+ while(!danger.m.view().rival.regularReturnInRange&&!danger.m.view().over){
+  await danger.p.locator('#end').click();danger.m.end();danger.m.cpuTurn();
+  if(danger.m.view().over)break;
+  await danger.p.locator('#turnBadge').getByText('あなたの手番').waitFor();await board(danger.p,danger.m.view());
+ }
+ assert(danger.m.view().rival.regularReturnInRange);await layout(danger.p,360,740);
+ assert.match(await danger.p.locator('[data-return-range]').textContent(),/普通列車/);
+ await snap(danger.p,'return-warning');assert.deepEqual(danger.errors,[]);await danger.p.close();
+ await match(b,1,'snow','return','return');
  await match(b,3,'suburb','rise','rise');await match(b,14,'snow','dual','dual');
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
