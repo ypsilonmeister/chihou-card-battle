@@ -13,7 +13,7 @@
   const type=D.types[o.type]?o.type:'mountain', others=Object.keys(D.types).filter(k=>k!==type);
   const cpuType=D.types[o.cpuType]?o.cpuType:others[Math.floor(pick()*others.length)];
   const profile=styles[o.profile]?o.profile:Object.keys(styles)[Math.floor(pick()*4)];
-  const origins={you:type,cpu:cpuType}, journal=[];let result=null,event=null,used=0,tripFlag=null,fatigue={},delay={},lastFare=0,core;
+  const origins={you:type,cpu:cpuType}, journal=[];let result=null,event=null,morningChanges=[],used=0,tripFlag=null,fatigue={},delay={},lastFare=0,core;
   const names={you:'あなた',cpu:'ライバル'};
   function note(s){journal.push('R'+String(core.state.turn).padStart(2,'0')+'　'+s);}
   const useWin=(winner,route)=>{result={winner,route};return {winner};};
@@ -37,12 +37,17 @@
     const d={...c.delta};if(c.kind==='trip')Object.assign(d,{dialect:23,love:c.id==='homebound'?13:10,cash:-fare(p,c.id),visits:1});return d;
   }
   const weather=(c,_,e)=>{
-   event=e.id;const ps=c.state.players,lows=Math.min(...ps.map(p=>p.resources.love));
+   const ps=c.state.players,previousFare=ps.map(p=>fare(p,'regular'));
+   event=e.id;morningChanges=[];
+   const lows=Math.min(...ps.map(p=>p.resources.love));
    for(const p of ps) {
     const r={rent:['cash',-1],reunion:['love',3],broadcast:['dialect',-5],bonus:['cash',2],stars:['dialect',4],news:['love',p.resources.love===lows?4:0]}[event];
-    if(r)c.addResource(p,r[0],r[1]);
+    if(r){const key=r[0],before=p.resources[key];c.addResource(p,key,r[1]);
+     if(before!==p.resources[key])morningChanges.push({label:names[p.id]+'・'+D.metrics[key],before,after:p.resources[key]});}
+    const previous=previousFare[ps.indexOf(p)],current=fare(p,'regular');
+    if(previous!==current)morningChanges.push({label:names[p.id]+'・普通運賃',before:previous,after:current});
    }
-   note('朝刊《'+defs[event].name+'》 '+defs[event].desc);
+   note('朝刊《'+defs[event].name+'》 '+defs[event].desc+' ｜ '+(morningChanges.map(({label,before,after})=>label+' '+before+'→'+after).join(' ／ ')||'表示値の変動なし'));
   };
   function returnHome(c,ctx,e){
    const p=ctx.actor,card=e.id==='regular'?{id:'regular',kind:'trip',delta:{}}:defs[e.id];
@@ -75,20 +80,24 @@
    if(core.state.over)return '対戦は終了しました';
    if(core.currentPlayer()!==p)return '相手の手番です';
    if(c.kind==='trip'&&used>0)return '帰省は手番の最初にだけ選べます';
-   if(c.kind==='trip'&&p.resources.cash<fare(p,c.id))return '帰省費が足りません（必要 '+fare(p,c.id)+'）';
+   if(c.kind==='trip'&&p.resources.cash<fare(p,c.id))return '運賃まであと'+(fare(p,c.id)-p.resources.cash)+'（所持金 '+p.resources.cash+'）';
    if(p.resources.ap<c.ap)return '行動力が足りません（必要 '+c.ap+'）';
-   if((c.delta.cash||0)<0&&p.resources.cash < -c.delta.cash)return '帰省費が足りません（必要 '+(-c.delta.cash)+'）';
+   if((c.delta.cash||0)<0&&p.resources.cash < -c.delta.cash)return '所持金が足りません（必要 '+(-c.delta.cash)+'）';
    return '';
   }
   const regular={id:'regular',name:'普通列車で帰省',kind:'trip',ap:0,delta:{},flavor:'窓の外に見覚えのある景色。'};
   function finishTurn() {
    if(core.state.over)return;const p=core.currentPlayer(),before=p.resources.dialect;
-   if(delay[p.id]){delay[p.id]=false;note(names[p.id]+'：生中継の延長による割増は終了。');}
+   if(delay[p.id]){delay[p.id]=false;note(names[p.id]+'：手番終了で中継割増が終了。普通運賃 '+(fare(p,'regular')+T.delayFare)+'→'+fare(p,'regular'));}
    core.addResource(p,'dialect',-T.decay);note(names[p.id]+'：手番終了・方言の自然減 '+before+'→'+p.resources.dialect);
    if(core.state.over)return;
    if(core.state.turn===T.last&&p.id==='cpu'){result={winner:'draw',route:'timeout'};core.state.winner='draw';core.state.over=true;return;}
    // Replace one leftover card at the bottom of the hand each turn, then refill to five.
-   if(p.zones.hand.length)p.zones.discard.push(p.zones.hand.shift());
+   if(p.zones.hand.length){
+    const leftover=p.zones.hand.shift();p.zones.discard.push(leftover);
+    // The rival's hand is private, even when an unused card leaves it.
+    note(names[p.id]+'：手番終了で残った左端の'+(p.id==='you'?'《'+defs[leftover.defId].name+'》':'手札1枚')+'を入れ替え。');
+   }
    while(p.zones.hand.length<T.hand){if(!p.zones.deck.length)recycle(p);if(!p.zones.deck.length)break;core.drawCards(p,1);}
    used=0;tripFlag=null;core.advancePhase();
    if(!core.state.over&&core.currentPhase().id==='morning')core.advancePhase();
@@ -97,7 +106,7 @@
   const snap=()=>Object.fromEntries(core.state.players.map(p=>[p.id,{...p.resources}]));
   function describeDiff(prev){
    const lines=[];for(const p of core.state.players){
-    let ds=[];for(const k of ['dialect','adapt','love','cash']){const x=p.resources[k]-prev[p.id][k];if(x)ds.push(D.metrics[k]+(x>0?'+':'')+x);}
+    let ds=[];for(const k of ['dialect','adapt','love','cash']){const x=p.resources[k]-prev[p.id][k];if(x)ds.push(D.metrics[k]+' '+prev[p.id][k]+'→'+p.resources[k]);}
     if(ds.length)lines.push(names[p.id]+' '+ds.join('／'));
    }return lines.join(' ・ ');
   }
@@ -149,7 +158,10 @@
     regularFare:ticket,delayFare:delay[p.id]?T.delayFare:0,regularReturnInRange:!core.state.over&&r.cash>=ticket&&returnReady(r.love+10,r.visits+1)};};
    let you=disp(player);you.hand=player.zones.hand.map(i=>{const c=defs[i.defId],reason=check(player,c);return {...c,id:c.id,uid:i.uid,delta:changes(player,c),ok:!reason,reason};});
    const why=check(player,regular),rival=disp(cpu);
-   return {seed,round:core.state.turn,active:core.currentPlayer().id,over:core.state.over,result:result?{...result}:null,event:defs[event],you,rival,profile,used,legal:{trip:{ok:!why,reason:why,fare:fare(player,'regular'),delta:changes(player,regular)}},log:[...journal]};
+   // The end button resolves natural decay before rotating the remaining hand.
+   const rotateOnEnd=!core.state.over&&core.currentPlayer()===player&&player.resources.dialect>T.decay;
+   const willRotate=rotateOnEnd&&you.hand.length?{name:you.hand[0].name,uid:you.hand[0].uid}:null;
+   return {seed,round:core.state.turn,active:core.currentPlayer().id,over:core.state.over,result:result?{...result}:null,event:defs[event],morningChanges:morningChanges.map(c=>({...c})),willRotate,you,rival,profile,used,legal:{trip:{ok:!why,reason:why,fare:fare(player,'regular'),delta:changes(player,regular)}},log:[...journal]};
   }
   return {core,view,play:uid=>byUid(player,uid),trip:()=>act(player,regular),end:()=>{if(core.state.over||core.currentPlayer()!==player)return {ok:false,reason:'手番外です'};finishTurn();return {ok:true};},cpuTurn:()=>autoTurn(cpu,profile),autoHuman:style=>autoTurn(player,style||'rise')};
  }

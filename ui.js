@@ -4,7 +4,7 @@
  let origin='mountain',m=null,v=null,timer=null,focusFrom=null,last='';
  function read(k,def){try{return localStorage.getItem('chihou.'+k)??def;}catch{return def;}}
  let sounds=read('sound','on')==='on', motion=read('motion',matchMedia('(prefers-reduced-motion:reduce)').matches?'off':'on')==='on',ac;
- const feedback=CardBattleFeedback.create({motion:()=>motion});
+ const feedback=CardBattleFeedback.create({motion:()=>motion,host:$('feedbackSlot')});
  function prefs(){for(const [id,on] of [['sound',sounds],['motion',motion]]){const b=$(id);b.textContent=(id==='sound'?'音 ':'動き ')+(on?'ON':'OFF');b.setAttribute('aria-pressed',on);}document.body.classList.toggle('still',!motion);}
  function save(k,b){try{localStorage.setItem('chihou.'+k,b?'on':'off');}catch{}}
  function clickSound(){if(!sounds)return;try{
@@ -17,6 +17,8 @@
  $('origins').innerHTML=Object.entries(D.types).map(([k,t])=>'<button class="origin" data-origin="'+k+'"><img src="'+img(k)+'" alt=""><span><strong>'+t.name+'</strong><small>'+t.sub+'</small></span></button>').join('');
  $('origins').onclick=e=>{const b=e.target.closest('[data-origin]');if(b){choose(b.dataset.origin);clickSound();}};
  choose(origin);prefs();
+ // Catalog art is public; never preload from the order of a player or rival deck.
+ CardBattleReadout.preload([...new Set([...Object.keys(D.cards).map(D.artId),...Object.keys(D.types),'portrait-player','portrait-rival','city','event','trip'])].map(img));
  function start(){clearTimeout(timer);timer=null;close(false);const raw=new URLSearchParams(location.search).get('seed');
    m=A.create({type:origin,seed:raw!==null&&/^\d+$/.test(raw)?Number(raw):undefined});last='発車します。まず、手札を1枚選んでください。';feedback.clear();
    $('departure').hidden=true;$('board').hidden=false;render();$('hand').querySelector('button')?.focus({preventScroll:true});}
@@ -27,15 +29,21 @@
  $('closeSheet').onclick=()=>close();sheet.onclick=e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}};
  function goHome(){clearTimeout(timer);timer=null;close(false);m=null;v=null;feedback.clear();last='';$('board').hidden=true;$('departure').hidden=false;$('depart').focus({preventScroll:true});}
  function rider(p,id){
- const r=p.resources;const warning=id==='cpu'&&p.regularReturnInRange?'<span class="returnwarning" data-return-range title="今の運賃なら普通列車で凱旋条件を満たします。次の朝刊で運賃が変わることがあります。">普通列車で凱旋圏</span>':'';return '<article class="rider '+id+'" aria-label="'+(id==='you'?'あなた':'ライバル')+'"><div class="rhead"><img src="'+img(id==='you'?'portrait-player':'portrait-rival')+'" alt=""><div><b>'+(id==='you'?'あなた':'ライバル')+'</b><small>'+D.types[p.type].name+'の切符'+(id==='cpu'?' ・ '+A.styles[v.profile]:'')+'</small></div></div><div class="meterlabel">方言濃度 <strong data-metric="'+id+':dialect">'+r.dialect+'</strong> / 100</div><div class="track"><i style="width:'+r.dialect+'%"></i></div><div class="stats">'+[['adapt','適応'],['love','地元愛'],['cash','帰省費'],['visits','帰省']].map(([k,n])=>'<span>'+n+'<b data-metric="'+id+':'+k+'">'+r[k]+(k==='visits'?'回':'')+'</b></span>').join('')+'</div>'+warning+(p.delayFare?'<span class="returnwarning delayfare">中継延長：帰省運賃 ＋'+p.delayFare+'</span>':'')+'</article>';
+ const r=p.resources;const warning=id==='cpu'&&p.regularReturnInRange?'<span class="returnwarning" data-return-range title="今の運賃なら普通列車で凱旋条件を満たします。次の朝刊で運賃が変わることがあります。">普通列車で凱旋圏</span>':'';return '<article class="rider '+id+'" aria-label="'+(id==='you'?'あなた':'ライバル')+'"><div class="rhead"><img src="'+img(id==='you'?'portrait-player':'portrait-rival')+'" alt=""><div><b>'+(id==='you'?'あなた':'ライバル')+'</b><small>'+D.types[p.type].name+'の切符'+(id==='cpu'?' ・ '+A.styles[v.profile]:'')+'</small></div></div><div class="meterlabel">方言濃度 <strong data-metric="'+id+':dialect">'+r.dialect+'</strong> / 100</div><div class="track"><i style="width:'+r.dialect+'%"></i></div><div class="stats">'+[['adapt','適応'],['love','地元愛'],['cash','所持金'],['visits','帰省']].map(([k,n])=>'<span>'+n+'<b data-metric="'+id+':'+k+'">'+r[k]+(k==='visits'?'回':'')+'</b></span>').join('')+'</div>'+warning+'<div id="effect-'+id+'"></div></article>';
  }
  function render(){if(!m)return;v=m.view();$('round').textContent=String(v.round).padStart(2,'0');$('eventName').textContent=v.event.name;$('eventText').textContent=v.event.desc;$('riders').innerHTML=rider(v.you,'you')+rider(v.rival,'cpu');
+ $('morningApplied').textContent=v.morningChanges.length?'適用済：'+v.morningChanges.map(x=>CardBattleReadout.formatChange(x)).join(' ／ '):'適用済：表示値は変わらず';
+ $('lineStatus').textContent=v.over?'運行終了':'運行中';
+ for(const [id,p] of [['you',v.you],['cpu',v.rival]])CardBattleReadout.render($('effect-'+id),{effects:!v.over&&p.delayFare?[{label:'中継延長 ＋'+p.delayFare,detail:v.active===id?'この手番の終了まで':'次の手番の終了まで',tone:'warning'}]:[]});
  $('headline').textContent=last;$('turnBadge').textContent=v.over?'終着':v.active==='you'?'あなたの手番':'相手の手番';
  $('ap').textContent='行動力 '+v.you.resources.ap+' / 3';
- $('hand').innerHTML=v.you.hand.map(c=>'<button class="playing" '+(v.over||v.active!=='you'?'disabled ':'')+'data-iid="'+c.uid+'" data-muted="'+!c.ok+'" aria-label="'+c.name+'、'+(c.kind==='trip'?'全手番':'行動力'+c.ap)+'、'+(c.ok?'効果を確認':c.reason)+'"><img class="art" src="'+img(D.artId(c.id))+'" alt=""><span class="cost">'+(c.kind==='trip'?'全手番':'◆ '+c.ap)+'</span><span class="cardmeta"><span>'+D.labels[c.kind]+'</span><small>'+c.id.toUpperCase()+'</small></span><strong>'+c.name+'</strong></button>').join('');
- $('trip').textContent='帰省する（運賃 '+v.legal.trip.fare+'）';$('trip').disabled=v.over||v.active!=='you';$('trip').dataset.locked=String(!v.legal.trip.ok);$('trip').title=v.legal.trip.reason||'往復で1手番';
+ $('hand').innerHTML=v.you.hand.map(c=>'<button class="playing" '+(v.over||v.active!=='you'?'disabled ':'')+'data-iid="'+c.uid+'" data-muted="'+!c.ok+'" aria-label="'+c.name+'、'+(c.kind==='trip'?'全手番':'行動力'+c.ap)+'、'+(c.ok?'効果を確認':c.reason)+'"><img class="art" src="'+img(D.artId(c.id))+'" alt=""><span class="cost">'+(c.kind==='trip'?'全手番':'◆ '+c.ap)+'</span><span class="cardmeta"><span>'+D.labels[c.kind]+'</span><small>'+c.id.toUpperCase()+'</small></span><strong class="cb-card-title">'+c.name+'</strong></button>').join('');
+ $('trip').disabled=!v.legal.trip.ok;$('trip').dataset.locked=String(!v.legal.trip.ok);
+ $('tripAction').textContent=v.over?'運行終了':v.active!=='you'?'相手の手番':v.used?'帰省は手番の最初だけ':!v.legal.trip.ok?'普通列車：所持金不足':'今なら普通列車で帰省';
+ $('tripPrice').textContent='運賃 '+v.legal.trip.fare+' ／ 所持金 '+v.you.resources.cash;
+ $('trip').title=v.legal.trip.reason||'往復で1手番';
  $('end').disabled=!v.over&&v.active!=='you';$('end').textContent=v.over?'結果を見る':v.active==='cpu'?'相手が行動中…':'手番を終える →';
- $('nextLoss').textContent=v.over?'対戦終了':'手番終了：方言 −'+T.decay;
+ $('nextLoss').textContent=v.over?'対戦終了':v.active!=='you'?'相手の手番':'今終えると方言 −'+Math.min(T.decay,v.you.resources.dialect)+(v.willRotate?' ／ 左端《'+v.willRotate.name+'》を入替':v.you.resources.dialect<=T.decay?' ／ 方言0で決着':' ／ 入替なし');
  const r=v.you.resources,dualOK=[r.visits>=1,r.adapt>=T.dualAdapt,r.love>=T.dualLove,r.dialect>=T.dualDialect].filter(Boolean).length;
  $('targets').innerHTML='<span><i></i>成り上がり　<b>'+r.adapt+'/'+T.rise+'</b></span><span><i></i>凱旋　愛<b>'+r.love+'/'+T.return+'</b>・帰省<b>'+r.visits+'/'+T.returnVisits+'回</b></span><span><i></i>二拠点　<b>'+dualOK+'/4</b> · R'+T.dualRound+'〜</span>';
 
@@ -51,11 +59,13 @@
   if(v.active==='cpu')wakeCPU();else $('hand').querySelector('button')?.focus({preventScroll:true});
  }
  function detail(c){
-  const p=v.you.resources,o=v.rival.resources;const display=Object.entries(c.delta).map(([k,value])=>{
-   const opp=k.startsWith('opp'),real=k==='oppDialect'?'dialect':k==='oppAdapt'?'adapt':k,from=(opp?o:p)[real],to=Math.max(0,Math.min(real==='cash'||real==='visits'?99:100,from+value));return '<span class="'+(value<0?'minus':'')+'">'+(opp?'相手の':'')+D.metrics[real]+' '+from+'→'+to+'</span>';
-  }).join('');
+  const p=v.you.resources,o=v.rival.resources;const changes=Object.entries(c.delta).map(([k,value])=>{
+   const opp=k.startsWith('opp'),real=k==='oppDialect'?'dialect':k==='oppAdapt'?'adapt':k,from=(opp?o:p)[real],to=Math.max(0,Math.min(real==='cash'||real==='visits'?99:100,from+value));
+   return {label:(opp?'相手の':'')+D.metrics[real],before:from,after:to};
+  });
   const home=c.kind==='trip', delayPreview=c.id==='interview'?' 相手の普通運賃：'+v.rival.regularFare+'→'+(v.rival.regularFare+(v.rival.delayFare?0:T.delayFare))+'（今日の朝刊で計算）。':'';
-  open((home?'往復乗車券':D.labels[c.kind]+'札')+' ／ CARD DETAIL','<img class="fullart" src="'+img(D.artId(c.id))+'" alt=""><h2 id="sheetTitle">'+c.name+'</h2><p>'+c.flavor+'</p><div class="effectchips">'+display+'</div><p class="actiondesc">'+(home?'今回は'+(p.visits+1)+'回目の帰省。往復で1手番を使います。'+T.returnVisits+'回目以降、到着時の地元愛が'+T.return+'以上なら凱旋Uターン勝利。決着しなければ、自分の方言が自然減し、相手の手番へ。'+(c.id==='nightbus'?' 次の自分の行動力は2。':''):'消費する行動力：'+c.ap+'（現在 '+p.ap+'）'+(c.id==='interview'?' 中継が延び、相手の次の手番だけすべての帰省運賃が＋'+T.delayFare+'。重複しません。'+delayPreview:''))+'</p><p>'+(!c.ok?c.reason:'')+'</p><div class="dialogbuttons"><button id="back">戻る</button><button class="primary" id="activate" '+(!c.ok?'disabled':'')+'>'+(home?'往復切符を使う':'この札を使う')+'</button></div>');$('back').onclick=()=>close();$('activate').onclick=()=>apply(()=>c.id==='regular'?m.trip():m.play(c.uid),c.name+'を使った。');
+  open((home?'往復乗車券':D.labels[c.kind]+'札')+' ／ CARD DETAIL','<img class="fullart" src="'+img(D.artId(c.id))+'" alt=""><h2 id="sheetTitle" class="cb-card-title">'+c.name+'</h2><p>'+c.flavor+'</p><div id="cardReadout"></div><p class="actiondesc">'+(home?'今回は'+(p.visits+1)+'回目の帰省。往復で1手番を使います。'+T.returnVisits+'回目以降、到着時の地元愛が'+T.return+'以上なら凱旋Uターン勝利。決着しなければ、自分の方言が自然減し、相手の手番へ。'+(c.id==='nightbus'?' 次の自分の行動力は2。':''):'消費する行動力：'+c.ap+'（現在 '+p.ap+'）'+(c.id==='interview'?' 中継が延び、相手の次の手番だけすべての帰省運賃が＋'+T.delayFare+'。重複しません。'+delayPreview:''))+'</p><p>'+(!c.ok?c.reason:'')+'</p><div class="dialogbuttons"><button id="back">戻る</button><button class="primary" id="activate" '+(!c.ok?'disabled':'')+'>'+(home?'往復切符を使う':'この札を使う')+'</button></div>');CardBattleReadout.render($('cardReadout'),{changes,effects:c.id==='nightbus'?[{label:'夜行バス割引',detail:'この切符だけ普通運賃から−2（下限1）。次の自分の手番は行動力2。'}]:[],notes:[...changes.filter(x=>x.before===x.after).map(x=>x.label+'は変わらず（'+x.after+'）'),...(!home&&c.ok&&v.used===0&&(v.legal.trip.ok||v.you.hand.some(h=>h.kind==='trip'&&h.ok))?['今なら帰省も選べます。この札を使うと、帰省は次の手番から。']:[])]});
+  $('back').onclick=()=>close();$('activate').onclick=()=>apply(()=>c.id==='regular'?m.trip():m.play(c.uid),c.name+'を使った。');
  }
  $('hand').onclick=e=>{const b=e.target.closest('[data-iid]');if(b){const c=v.you.hand.find(i=>i.uid===b.dataset.iid);if(c)detail(c);}};
  $('trip').onclick=()=>detail({id:'regular',name:'普通列車で帰省',kind:'trip',flavor:'次の手番まで、あなたは往復の途中。',...v.legal.trip});
@@ -67,7 +77,7 @@
  ['方言の決着','いずれかの方言が0なら、その人の負け。',null]
  ].map(([t,x,y])=>'<div class="goalline"><b>'+t+'</b> '+(y?'<small>現在 '+y+'</small>':'')+'<br>'+x+'</div>').join('')+'<p>「普通列車で凱旋圏」は、相手が今の運賃で普通列車に乗る場合の目安。表示がなくても、手札の割引切符や《年末の帰省》なら届くことがあります。</p>';}
  $('goals').onclick=()=>open('ROUTE GUIDE','<h2 id="sheetTitle">行き先は、ひとつじゃない。</h2>'+goals());
- $('help').onclick=()=>open('乗車案内 ／ HOW TO PLAY','<h2 id="sheetTitle">初めて乗る方へ</h2><p>あなたとライバルはそれぞれ、ふるさとから東京へ。方言濃度を守りながら、相手より先に自分の行き先にたどり着こう。</p><ol><li>先手はあなた。後手のライバルは、切符の初期帰省費に＋'+T.secondFareBonus+'して出発します。朝刊の出来事は両者に影響します。</li><li>行動力3で、手札を選ぶ → 効果を確認 → 使う。複数枚使えます。</li><li>帰省するなら手番の最初に。帰省費を払うと1手番かけて往復します。</li><li>手番終了で自分の方言 −'+T.decay+'。残り手札の左端を1枚入れ替え、5枚まで補充。相手も同じです。</li></ol>'+goals()+'<p>R16が終わって決着しなければ引き分け。同じ出来事で両者が同時に条件達成した場合も引き分けです。</p>');
+ $('help').onclick=()=>open('乗車案内 ／ HOW TO PLAY','<h2 id="sheetTitle">初めて乗る方へ</h2><p>あなたとライバルはそれぞれ、ふるさとから東京へ。方言濃度を守りながら、相手より先に自分の行き先にたどり着こう。</p><ol><li>先手はあなた。後手のライバルは、切符の初期所持金に＋'+T.secondFareBonus+'して出発します。朝刊の出来事は両者に影響します。</li><li>行動力3で、手札を選ぶ → 効果を確認 → 使う。複数枚使えます。</li><li>帰省するなら手番の最初に。所持金から運賃を払うと1手番かけて往復します。</li><li>手番終了で自分の方言 −'+T.decay+'。残り手札の左端を1枚入れ替え、5枚まで補充。相手も同じです。</li></ol>'+goals()+'<p>R16が終わって決着しなければ引き分け。同じ出来事で両者が同時に条件達成した場合も引き分けです。</p>');
  $('log').onclick=()=>open('乗車記録 ／ JOURNAL','<h2 id="sheetTitle">対戦記録</h2><ol class="loglist">'+v.log.slice().reverse().map(x=>'<li>'+x+'</li>').join('')+'</ol><small>配札番号：'+v.seed+'</small>');
  $('restart').onclick=()=>{open('改札口','<h2 id="sheetTitle">出発前に戻りますか？</h2><p>この対戦の手札・記録はリセットされます。</p><div class="dialogbuttons"><button id="back">続ける</button><button id="confirmRestart" class="primary">戻る</button></div>');$('back').onclick=()=>close();$('confirmRestart').onclick=goHome;};
  function result(){const x=v.result;if(!x)return;feedback.clear();last=(x.winner==='you'?'あなたの勝利':x.winner==='cpu'?'ライバルの勝利':'引き分け')+'：'+A.routes[x.route];$('headline').textContent=last;
