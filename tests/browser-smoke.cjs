@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http'),{chromium}=require('playwright');
 const A=require('../game.js'),root=path.resolve(__dirname,'..');
-const routes=new Set(['index.html','cards.js','game.js','moments.js','ui.js','style.css','engine/engine.js','engine/readout.js','engine/readout.css','engine/feedback.js','engine/feedback.css',...fs.readdirSync(path.join(root,'assets/illustrations')).map(x=>'assets/illustrations/'+x)]);
+const routes=new Set(['index.html','cards.js','game.js','moments.js','ui.js','style.css','engine/engine.js','engine/readout.js','engine/readout.css','engine/feedback.js','engine/feedback.css','engine/moment.js','engine/moment.css',...fs.readdirSync(path.join(root,'assets/illustrations')).map(x=>'assets/illustrations/'+x)]);
 let src;
 function localServer(){return http.createServer((req,res)=>{
  const name=new URL(req.url,'http://localhost').pathname.slice(1);if(!routes.has(name)){res.writeHead(404);res.end();return;}
@@ -45,7 +45,7 @@ async function match(browser,seed,type,style,route,w=390,h=844){const {p,m,error
  for(const [w,h] of [[360,740],[390,844],[1363,936]]){
  const {p,errors,m}=await setup(b,w,h,1001);let v=m.view();await board(p,v);await layout(p,w,h);
  const preloaded=await p.evaluate(async()=>{const D=window.ChihouData;const urls=[...new Set(Object.keys(D.cards).map(D.artId))].map(k=>'assets/illustrations/'+k+'.svg');
- const loaded=await CardBattleReadout.preload(urls);return loaded.length===22&&loaded.every(Boolean);});assert(preloaded);await snap(p,'board-'+w);
+ const loaded=await CardBattleReadout.preload(urls);return loaded.length===28&&loaded.every(Boolean);});assert(preloaded);await snap(p,'board-'+w);
  await p.locator('#help').click();assert.match(await p.locator('#sheet').textContent(),/後手のライバル/);await p.keyboard.press('Escape');assert(!(await p.locator('#sheet').isVisible()));
  const c=v.you.hand.find(c=>c.ok&&c.kind!=='trip');await p.locator('[data-iid="'+c.uid+'"]').click();assert.equal(await p.locator('#sheetTitle').textContent(),c.name);await snap(p,'detail-'+w);await p.locator('#activate').click();m.play(c.uid);await board(p,m.view());
  assert(await p.locator('#trip').isDisabled());assert.match(await p.locator('#trip').innerText(),/手番の最初/);assert.match(await p.locator('#trip').innerText(),/運賃.*所持金/);
@@ -53,6 +53,14 @@ async function match(browser,seed,type,style,route,w=390,h=844){const {p,m,error
  await p.locator('#log').click();assert((await p.locator('.loglist').textContent()).includes(c.name));await p.keyboard.press('Escape');
  await p.locator('#goals').click();assert.match(await p.locator('#sheet').textContent(),/帰省2回目以降/);assert.match(await p.locator('#sheet').textContent(),/R9以降/);await p.keyboard.press('Escape');
  await p.locator('#restart').click();await p.locator('#confirmRestart').click();assert(await p.locator('#departure').isVisible());assert.deepEqual(errors,[]);await p.close();
+ }
+ // Two natural starting hands: previews alone do not trigger motion; the order and the committed second play do.
+ for(const [w,h,seed,one,two] of [[360,740,4,'sketch','meeting'],[390,844,72,'memo','guide'],[1363,936,4,'sketch','meeting']]){
+  const {p,m,errors}=await setup(b,w,h,seed);const click=async c=>p.locator('[data-iid="'+c.uid+'"]').click();
+  const first=m.view().you.hand.find(c=>c.id===one),second=m.view().you.hand.find(c=>c.id===two);await click(second);assert.match(await p.locator('#cardReadout').innerText(),/連携条件/);await p.locator('#back').click();assert(!await p.locator('.cb-moment').isVisible());
+  await click(first);await p.locator('#activate').click();m.play(first.uid);await board(p,m.view());assert.match(await p.locator('[data-iid="'+second.uid+'"]').innerText(),/連携可/);
+  await click(second);assert.match(await p.locator('#cardReadout').innerText(),/連携成立予定/);await p.locator('#activate').click();m.play(second.uid);await board(p,m.view());const cue=p.locator('#momentSlot .cb-moment');
+  assert(await cue.isVisible());assert.match(await cue.innerText(),/コンボ成立/);assert.equal(await cue.getAttribute('data-motion'),'false');assert(!await p.locator('.cb-feedback').isVisible());await layout(p,w,h);await snap(p,'combo-'+w);assert.deepEqual(errors,[]);console.log('browser linked',w,seed,m.view().moment);await p.close();
  }
  // From a naturally shuffled snow game, pass to the R9 warning. No injection of hand or state.
  const danger=await setup(b,360,740,45,'snow');

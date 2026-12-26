@@ -71,7 +71,7 @@ test('800 seeded games terminate in range without negative resources; all four r
   let v=m.view();assert(v.over&&v.round<=16);out[v.result.route]=(out[v.result.route]||0)+1;
  }for(const key of ['rise','return','dual','dialect'])assert(out[key]>0);console.log('800 natural matches',out);
 });
-test('all 22 hand illustrations are distinct, exist locally and are self-contained SVG',()=>{
- const fs=require('node:fs'),path=require('node:path'),ids=Object.keys(D.cards).map(D.artId);assert.equal(ids.length,22);assert.equal(new Set(ids).size,22);
+test('all 28 hand illustrations are distinct, exist locally and are self-contained SVG',()=>{
+ const fs=require('node:fs'),path=require('node:path'),ids=Object.keys(D.cards).map(D.artId);assert.equal(ids.length,28);assert.equal(new Set(ids).size,28);
  for(const id of ids){const svg=fs.readFileSync(path.join(__dirname,'../assets/illustrations',id+'.svg'),'utf8');assert.match(svg,/<svg\b/);assert.doesNotMatch(svg,/<script\b|(?:href|src)\s*=\s*["']https?:/i);}
 });

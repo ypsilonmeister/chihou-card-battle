@@ -30,6 +30,12 @@
  ['harbor','港からの冷蔵便','home',2,{love:10,dialect:12},'箱を開ける前から、調理法は決まっている。'],
  ['boots','長靴を玄関に','dialect',1,{dialect:10,love:4},'雪かきの順番も、からだが覚えている。'],
  ['local','終電を一本早める','adapt',2,{adapt:6,love:3},'乗り換えを覚えた分だけ、家にも近くなる。'],
+ ['memo','朝市のボイスメモ','dialect',1,{dialect:8,love:2},'値段を吹き込んだつもりで、店じまいの挨拶まで録れている。'],
+ ['guide','商店街の音声ガイド','work',2,{adapt:8,cash:1},'「次の角を右」の前に、顔なじみへの挨拶が入る。'],
+ ['sketch','手描きの乗換図','adapt',1,{adapt:6,dialect:-2},'改札の外にある喫茶店も、勝手に駅にした。'],
+ ['meeting','ふた駅ぶんの待ち合わせ','home',2,{love:7,dialect:3},'二人の切符を並べると、同じ駅で折り目が合った。'],
+ ['envelope','帰省積立の封筒','work',1,{cash:-1,love:3},'封筒の表に駅名だけ書いた。まだ日付は決めない。'],
+ ['stamp','途中下車のスタンプ帳','trip',0,{},'二度目の窓口。前のページの隣に、今日の丸印。'],
  ['nightbus','深夜の格安夜行バス','trip',0,{},'眠れなかった腰も、そのまま地元に持ち帰る。'],
  ['homebound','年末の帰省','trip',0,{},'行きと帰りの二枚で、ようやくひとつの予定。']
  ];
@@ -38,6 +44,8 @@
    const effects=Object.entries(delta).map(([r,value])=>({op:'resource.add',target:r.startsWith('opp')?'opponent':'self',resource:r==='oppDialect'?'dialect':r==='oppAdapt'?'adapt':r,amount:value}));
    cards[id]={id,name,kind,ap,delta,flavor,cost:{resource:'ap',amount:ap},effects};
  }
+ // A link uses the immediately previous card in this turn, not a private hand.
+ const links={guide:{from:'dialect',bonus:{adapt:4,love:4},name:'声が道案内に変わる'},meeting:{from:'adapt',bonus:{love:4,cash:1},name:'ふたつの路線がつながる'}};
  const events=[
  ['rent','東京の家賃更新','全員の所持金 −1。','更新のお知らせは、いつも給料日より先。'],
  ['rush','帰省ラッシュ','今日は全員の帰省運賃 ＋2。','空席の丸印が、ひとつずつ消えていく。'],
@@ -51,5 +59,5 @@
  const eventMap=Object.fromEntries(events.map(([id,name,desc,flavor])=>[id,{id,name,desc,flavor,kind:'event',effects:[{op:'custom',handler:'weather',id}]}]));
  const artMap={phone:'dialect',walk:'adapt',overtime:'work',rice:'home',interview:'pressure',pass:'mountain',harbor:'sea',local:'suburb',homebound:'trip',regular:'trip'};
  const artId=id=>artMap[id]||id;
- const D={types,labels,metrics,cards,events:eventMap,artId};if(typeof module!=='undefined')module.exports=D;g.ChihouData=D;
+ const D={types,labels,metrics,links,cards,events:eventMap,artId};if(typeof module!=='undefined')module.exports=D;g.ChihouData=D;
 })(globalThis);
