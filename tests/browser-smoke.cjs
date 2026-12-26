@@ -1,0 +1,44 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),{pathToFileURL}=require('node:url'),{chromium}=require('playwright');
+const A=require('../game.js'),src=pathToFileURL(path.resolve(__dirname,'../index.html')).href;
+const shots=process.env.SCREENSHOT_DIR;
+async function snap(p,id){if(shots){fs.mkdirSync(shots,{recursive:true});await p.screenshot({path:path.join(shots,id+'.png')});}}
+async function setup(browser,w,h,seed,type='mountain'){
+ const p=await browser.newPage({viewport:{width:w,height:h},reducedMotion:'reduce'});const errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('requestfailed',r=>errors.push(r.url()+': '+r.failure()?.errorText));
+ await p.goto(src+'?seed='+seed);await p.locator('#depart').waitFor();await p.locator('[data-origin="'+type+'"]').click();assert.equal(await p.locator('[data-origin="'+type+'"]').getAttribute('aria-pressed'),'true');
+ await snap(p,'departure-'+w);await p.locator('#depart').click();await p.locator('#hand button').first().waitFor();return {p,errors,m:A.create({seed,type})};
+}
+async function board(p,v){const shown=Number(await p.locator('#round').textContent());assert.equal(shown,v.round);
+ for(const [id,k] of [['you','you'],['cpu','rival']])for(const m of ['dialect','adapt','love','cash','visits']){
+  let got=parseInt(await p.locator('[data-metric="'+id+':'+m+'"]').textContent(),10);assert.equal(got,v[k].resources[m],id+':'+m);}
+ assert.deepEqual(await p.locator('#hand button').evaluateAll(a=>a.map(e=>e.dataset.iid)),v.you.hand.map(c=>c.uid));
+}
+async function layout(p,w,h){const g=await p.evaluate(()=>({sw:document.documentElement.scrollWidth,sh:document.documentElement.scrollHeight,broken:[...document.images].filter(i=>i.complete&&!i.naturalWidth).map(i=>i.src),els:['help','trip','end','goals','restart','hand','targets'].map(id=>({id,rect:(()=>{const b=document.getElementById(id).getBoundingClientRect();return [b.left,b.top,b.right,b.bottom]})()}))}));assert(g.sw<=w&&g.sh<=h,JSON.stringify(g));assert.deepEqual(g.broken,[]);for(const e of g.els){assert(e.rect[0]>=0&&e.rect[1]>=0&&e.rect[2]<=w+1&&e.rect[3]<=h+1,e.id+JSON.stringify(e.rect));}
+ console.log('layout',w+'x'+h,g.sw+'x'+g.sh);
+}
+async function match(browser,seed,type,style,route){const {p,m,errors}=await setup(browser,390,844,seed,type);
+ const trace=[];const play=m.core.playCard,apply=m.core.applyEffect;
+ m.core.playCard=(who,uid,...rest)=>{if(who==='you')trace.push({uid});return play(who,uid,...rest);};
+ m.core.applyEffect=(e,actor)=>{if(actor.id==='you'&&e.handler==='returnHome')trace.push({trip:true});return apply(e,actor)};
+ while(!m.core.state.over){const before=m.view();trace.length=0;m.autoHuman(style);
+  for(const a of trace){if(a.trip)await p.locator('#trip').click();else await p.locator('[data-iid="'+a.uid+'"]').click();
+   assert(await p.locator('#activate').isEnabled());await p.locator('#activate').click();}
+  if(!m.core.state.over){const last=trace.at(-1);const returned=last?.trip||before.you.hand.find(c=>c.uid===last?.uid)?.kind==='trip';if(!returned)await p.locator('#end').click();m.cpuTurn();}
+  const exp=m.view();if(exp.over){await p.locator('#newGame').waitFor();assert((await p.locator('#sheetTitle').textContent()).includes(A.routes[exp.result.route]));await board(p,exp);}
+  else {await p.locator('#turnBadge').getByText('あなたの手番').waitFor();await board(p,exp);}
+ }
+ assert.equal(m.view().result.route,route);assert.equal(m.view().result.winner,'you');console.log('browser full match',seed,style,route,m.view().round);await snap(p,'ending-'+route);await p.locator('#newGame').click();assert(await p.locator('#departure').isVisible());assert.deepEqual(errors,[]);await p.close();
+}
+(async()=>{const exe=process.env.CHROMIUM_EXECUTABLE;const b=await chromium.launch({headless:true,...(exe?{executablePath:exe,args:['--no-sandbox','--disable-dev-shm-usage','--no-zygote']}: {})});
+ try{for(const [w,h] of [[360,740],[390,844],[1363,936]]){
+ const {p,errors,m}=await setup(b,w,h,1001);let v=m.view();await board(p,v);await layout(p,w,h);await snap(p,'board-'+w);
+ await p.locator('#help').click();assert.match(await p.locator('#sheet').textContent(),/帰省/);await p.keyboard.press('Escape');assert(!(await p.locator('#sheet').isVisible()));
+ const c=v.you.hand.find(c=>c.ok&&c.kind!=='trip');await p.locator('[data-iid="'+c.uid+'"]').click();assert.equal(await p.locator('#sheetTitle').textContent(),c.name);await snap(p,'detail-'+w);await p.locator('#activate').click();m.play(c.uid);await board(p,m.view());
+ await p.locator('#trip').click();assert(!(await p.locator('#activate').isEnabled()));assert.match(await p.locator('#sheet').textContent(),/手番の最初/);await p.locator('#back').click();
+ await p.locator('#log').click();assert((await p.locator('.loglist').textContent()).includes(c.name));await p.keyboard.press('Escape');
+ await p.locator('#goals').click();assert.match(await p.locator('#sheet').textContent(),/二拠点/);await p.keyboard.press('Escape');
+ await p.locator('#restart').click();await p.locator('#confirmRestart').click();assert(await p.locator('#departure').isVisible());assert.deepEqual(errors,[]);await p.close();
+ }
+ await match(b,3,'suburb','rise','rise');await match(b,14,'snow','dual','dual');
+ }finally{await b.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
