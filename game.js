@@ -2,7 +2,7 @@
 (function(g){
  const node=typeof module!=='undefined'&&module.exports;
  const E=node?require('./engine/engine.js'):g.CardBattleEngine,D=node?require('./cards.js'):g.ChihouData;
- const T={rise:60,return:60,returnVisits:2,dualRound:9,dualAdapt:29,dualLove:27,dualDialect:55,last:16,decay:3,hand:5,secondFareBonus:1};
+ const T={rise:60,return:60,returnVisits:2,dualRound:9,dualAdapt:29,dualLove:27,dualDialect:55,last:16,decay:3,hand:5,secondFareBonus:1,delayFare:2};
  const returnReady=(love,visits)=>love>=T.return&&visits>=T.returnVisits;
  const routes={rise:'成り上がり',return:'凱旋Uターン',dual:'二拠点生活',dialect:'方言の決着',timeout:'最終列車'};
  const styles={rise:'都会派',return:'帰郷派',pressure:'放送部',dual:'往来派'};
@@ -13,7 +13,7 @@
   const type=D.types[o.type]?o.type:'mountain', others=Object.keys(D.types).filter(k=>k!==type);
   const cpuType=D.types[o.cpuType]?o.cpuType:others[Math.floor(pick()*others.length)];
   const profile=styles[o.profile]?o.profile:Object.keys(styles)[Math.floor(pick()*4)];
-  const origins={you:type,cpu:cpuType}, journal=[];let result=null,event=null,used=0,tripFlag=null,fatigue={},lastFare=0,core;
+  const origins={you:type,cpu:cpuType}, journal=[];let result=null,event=null,used=0,tripFlag=null,fatigue={},delay={},lastFare=0,core;
   const names={you:'あなた',cpu:'ライバル'};
   function note(s){journal.push('R'+String(core.state.turn).padStart(2,'0')+'　'+s);}
   const useWin=(winner,route)=>{result={winner,route};return {winner};};
@@ -32,7 +32,7 @@
    return null;
   }
   const defs={...D.cards,...D.events};
-  const fare=(p,id)=>Math.max(1,D.types[origins[p.id]].fare+(event==='rush'?2:event==='snowday'&&origins[p.id]!=='snow'?1:0)-(id==='nightbus'?2:0));
+  const fare=(p,id)=>Math.max(1,D.types[origins[p.id]].fare+(delay[p.id]?T.delayFare:0)+(event==='rush'?2:event==='snowday'&&origins[p.id]!=='snow'?1:0)-(id==='nightbus'?2:0));
   function changes(p,c) {
     const d={...c.delta};if(c.kind==='trip')Object.assign(d,{dialect:23,love:c.id==='homebound'?13:10,cash:-fare(p,c.id),visits:1});return d;
   }
@@ -52,12 +52,14 @@
    tripFlag=p.id;
   }
   for(const id of ['nightbus','homebound'])defs[id]={...defs[id],effects:[{op:'custom',handler:'returnHome',id}]};
+  defs.interview={...defs.interview,effects:[...defs.interview.effects,{op:'custom',handler:'lateBroadcast'}]};
+  const lateBroadcast=(c,ctx)=>{const other=c.opponentsOf(ctx.actor)[0];delay[other.id]=true;};
   const rules={
    resources:[resource('dialect',100,100),resource('adapt',0,100),resource('love',0,100),resource('cash',4,99),resource('ap',3,3),resource('visits',0,99)],
    deckFor:id=>[...base,...base,'senior',...Array(4).fill(D.types[origins[id]].unique)],
    environmentDeck:[...Object.keys(D.events),...Object.keys(D.events)],
    phases:[{id:'morning',actor:'environment',oncePerRound:true},{id:'action',actor:'current'}],initialHand:5,handLimit:5,
-   handlers:{weather,returnHome},winConditions:[{id:'arrival',check:judge}]
+   handlers:{weather,returnHome,lateBroadcast},winConditions:[{id:'arrival',check:judge}]
   };
   core=E.createGame({seed,players:[{id:'you'},{id:'cpu'}],rules,cardDefs:defs});
   for(const p of core.state.players){
@@ -81,6 +83,7 @@
   const regular={id:'regular',name:'普通列車で帰省',kind:'trip',ap:0,delta:{},flavor:'窓の外に見覚えのある景色。'};
   function finishTurn() {
    if(core.state.over)return;const p=core.currentPlayer(),before=p.resources.dialect;
+   if(delay[p.id]){delay[p.id]=false;note(names[p.id]+'：生中継の延長による割増は終了。');}
    core.addResource(p,'dialect',-T.decay);note(names[p.id]+'：手番終了・方言の自然減 '+before+'→'+p.resources.dialect);
    if(core.state.over)return;
    if(core.state.turn===T.last&&p.id==='cpu'){result={winner:'draw',route:'timeout'};core.state.winner='draw';core.state.over=true;return;}
@@ -103,6 +106,7 @@
    const prev=snap();if(inst){let res=core.playCard(p.id,inst.uid);if(!res.ok)return res;}
    else core.applyEffect({op:'custom',handler:'returnHome',id:'regular'},p);
    core.checkWin();used++;note(names[p.id]+'《'+c.name+'》 '+describeDiff(prev));
+   if(c.id==='interview')note('中継が延びた。'+names[core.opponentsOf(p)[0].id]+'：次の手番の帰省運賃 ＋'+T.delayFare+'（重複なし）');
    if(c.kind==='trip'){note('往復で1手番消費。運賃 '+lastFare+'。');tripFlag=null;if(!core.state.over)finishTurn();}
    return {ok:true};
   }
@@ -121,6 +125,10 @@
    const w=style==='rise'?[2.9,.32,.35]:style==='pressure'?[.45,.38,1.9]:style==='dual'?[v.adapt<T.dualAdapt?1.65:.15,v.love<T.dualLove?1.6:.18,.25]:[.5,2,.2];
    let sc=w[0]*cl('adapt')+w[1]*cl('love')-w[2]*(d.oppDialect||0)+cl('dialect')*(v.dialect<=35?1.35:.12)+cl('cash')*(v.cash<4?1:.18);
    if(c.kind==='trip')sc-=8;
+   // Only public resources: notice when a live broadcast can price a rival out of a regular-ticket win.
+   if(c.id==='interview'){const foe=core.opponentsOf(p)[0],ticket=fare(foe,'regular');
+    if(!delay[foe.id]&&returnReady(op.love+10,op.visits+1)&&op.cash>=ticket&&op.cash<ticket+T.delayFare)sc+=26;
+   }
    // A hometown specialist plans the first journey rather than hoarding love for an impossible first-visit win.
    if(style==='return'&&c.kind==='trip'&&v.visits===0&&v.love>=20)sc+=25;
    if(style==='dual'&&v.visits===0&&v.love>=12&&c.kind==='trip')sc+=22;
@@ -137,11 +145,10 @@
    }return {ok:true};
   }
   function view(){
-   const disp=p=>({type:origins[p.id],resources:{...p.resources},handCount:p.zones.hand.length});
+   const disp=p=>{const r=p.resources,ticket=fare(p,'regular');return {type:origins[p.id],resources:{...r},handCount:p.zones.hand.length,
+    regularFare:ticket,delayFare:delay[p.id]?T.delayFare:0,regularReturnInRange:!core.state.over&&r.cash>=ticket&&returnReady(r.love+10,r.visits+1)};};
    let you=disp(player);you.hand=player.zones.hand.map(i=>{const c=defs[i.defId],reason=check(player,c);return {...c,id:c.id,uid:i.uid,delta:changes(player,c),ok:!reason,reason};});
-   const why=check(player,regular),rival=disp(cpu),ticket=changes(cpu,regular),r=rival.resources;
-   // Forecast only the public, ordinary fare under the current morning event. Do not inspect a rival ticket.
-   rival.regularReturnInRange=!core.state.over&&r.cash>=-ticket.cash&&returnReady(r.love+ticket.love,r.visits+ticket.visits);
+   const why=check(player,regular),rival=disp(cpu);
    return {seed,round:core.state.turn,active:core.currentPlayer().id,over:core.state.over,result:result?{...result}:null,event:defs[event],you,rival,profile,used,legal:{trip:{ok:!why,reason:why,fare:fare(player,'regular'),delta:changes(player,regular)}},log:[...journal]};
   }
   return {core,view,play:uid=>byUid(player,uid),trip:()=>act(player,regular),end:()=>{if(core.state.over||core.currentPlayer()!==player)return {ok:false,reason:'手番外です'};finishTurn();return {ok:true};},cpuTurn:()=>autoTurn(cpu,profile),autoHuman:style=>autoTurn(player,style||'rise')};

@@ -25,7 +25,7 @@ async function match(browser,seed,type,style,route){const {p,m,errors}=await set
   for(const a of trace){if(a.trip)await p.locator('#trip').click();else await p.locator('[data-iid="'+a.uid+'"]').click();
    assert(await p.locator('#activate').isEnabled());await p.locator('#activate').click();}
   if(!m.core.state.over){const last=trace.at(-1);const returned=last?.trip||before.you.hand.find(c=>c.uid===last?.uid)?.kind==='trip';if(!returned)await p.locator('#end').click();m.cpuTurn();}
-  const exp=m.view();if(exp.over){await p.locator('#newGame').waitFor();assert((await p.locator('#sheetTitle').textContent()).includes(A.routes[exp.result.route]));await board(p,exp);}
+  const exp=m.view();if(exp.over){await p.locator('#newGame').waitFor();assert((await p.locator('#sheetTitle').textContent()).includes(A.routes[exp.result.route]));await board(p,exp);assert((await p.locator('#endReason').textContent()).length>12);assert(!await p.locator('.cb-feedback').isVisible());}
   else {await p.locator('#turnBadge').getByText('あなたの手番').waitFor();await board(p,exp);}
  }
  if(route==='return')assert(m.view().you.resources.visits>=A.T.returnVisits);
@@ -51,6 +51,15 @@ async function match(browser,seed,type,style,route){const {p,m,errors}=await set
  assert(danger.m.view().rival.regularReturnInRange);await layout(danger.p,360,740);
  assert.match(await danger.p.locator('[data-return-range]').textContent(),/普通列車/);
  await snap(danger.p,'return-warning');assert.deepEqual(danger.errors,[]);await danger.p.close();
+ // Real public hand, no internal state injected: R6 can be saved with the broadcast.
+ const save=await setup(b,360,740,54,'sea');
+ for(let n=1;n<6;n++){await save.p.locator('#end').click();save.m.end();save.m.cpuTurn();await save.p.locator('#turnBadge').getByText('あなたの手番').waitFor();await board(save.p,save.m.view());}
+ const iv=save.m.view().you.hand.find(c=>c.id==='interview'&&c.ok);assert(iv&&save.m.view().rival.regularReturnInRange);
+ await save.p.locator('[data-iid="'+iv.uid+'"]').click();assert.match(await save.p.locator('.actiondesc').textContent(),/普通運賃：5→7/);
+ await save.p.locator('#activate').click();save.m.play(iv.uid);await board(save.p,save.m.view());
+ const panel=save.p.locator('.cb-feedback');assert(await panel.isVisible());assert.equal(await panel.getAttribute('data-major'),'true');assert.equal(await panel.getAttribute('data-motion'),'false');assert.match(await panel.textContent(),/普通列車の凱旋はお預け/);assert.match(await panel.textContent(),/5 → 7/);
+ assert.equal(await save.p.locator('.returnwarning.delayfare').count(),1);await layout(save.p,360,740);await snap(save.p,'broadcast-save');
+ await save.p.locator('#end').click();save.m.end();save.m.cpuTurn();await save.p.locator('#turnBadge').getByText('あなたの手番').waitFor();await board(save.p,save.m.view());assert.equal(save.m.view().round,7);assert(!await save.p.locator('.returnwarning.delayfare').count());assert.deepEqual(save.errors,[]);await save.p.close();
  await match(b,1,'snow','return','return');
  await match(b,3,'suburb','rise','rise');await match(b,14,'snow','dual','dual');
  }finally{await b.close();}
