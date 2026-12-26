@@ -22,3 +22,7 @@
  .boardline .cb-feedback__panel{padding:2px 5px;gap:0}.boardline .cb-feedback__detail{line-height:1.25}
  .boardline .badge{padding-inline:4px}.routelegend{margin-top:0}
 }
+#momentSlot{flex:1;min-width:0}#momentSlot:not(:has(.cb-moment:not([hidden]))){display:none}
+.boardline:has(.cb-moment:not([hidden])) .headline{display:none}
+#momentSlot,.cb-moment{--cb-moment-bg:#183839;--cb-moment-combo:#ffda8c;--cb-moment-comeback:#9ce8d8}
+@media(max-width:650px){#momentSlot .cb-moment{padding:3px 5px;gap:4px}#momentSlot .cb-moment__title{font-size:12px}#momentSlot .cb-moment__detail{font-size:10px}}

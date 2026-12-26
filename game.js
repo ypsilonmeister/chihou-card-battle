@@ -8,12 +8,17 @@
  const styles={rise:'都会派',return:'帰郷派',pressure:'放送部',dual:'往来派'};
  const resource=(id,initial,max)=>({id,scope:'player',initial,min:0,max});
  const base=['voice','phone','echo','speech','speech','walk','convenient','overtime','shift','rice','rice','taste','festival','festival','localchain','interview','script','minutes','nightbus','homebound'];
+ // Keep 45 cards (incl. 4 origin exclusives, 4 tickets). Replace six duplicate slots, not extra draws.
+ const firstHalf=[...base];
+ for(const [a,b] of [['echo','memo'],['shift','envelope'],['walk','guide'],['speech','sketch'],['rice','meeting'],['homebound','stamp']])firstHalf[firstHalf.indexOf(a)]=b;
  function create(o={}) {
   const seed=(o.seed==null?Math.floor(Math.random()*4294967296):o.seed)>>>0, pick=E.createRng(seed^0x9e3779b9);
   const type=D.types[o.type]?o.type:'mountain', others=Object.keys(D.types).filter(k=>k!==type);
   const cpuType=D.types[o.cpuType]?o.cpuType:others[Math.floor(pick()*others.length)];
   const profile=styles[o.profile]?o.profile:Object.keys(styles)[Math.floor(pick()*4)];
   const origins={you:type,cpu:cpuType}, journal=[];let result=null,event=null,morningChanges=[],used=0,tripFlag=null,fatigue={},delay={},lastFare=0,core;
+  let previousCard=null,lastMoment=null,momentSeq=0;const prepaid={};
+  function beat(actor,kind,title,detail){lastMoment={seq:++momentSeq,actor:actor.id,kind,title,detail,terminal:core.state.over};note(names[actor.id]+'：'+title+' ｜ '+detail);}
   const names={you:'あなた',cpu:'ライバル'};
   function note(s){journal.push('R'+String(core.state.turn).padStart(2,'0')+'　'+s);}
   const useWin=(winner,route)=>{result={winner,route};return {winner};};
@@ -32,9 +37,14 @@
    return null;
   }
   const defs={...D.cards,...D.events};
-  const fare=(p,id)=>Math.max(1,D.types[origins[p.id]].fare+(delay[p.id]?T.delayFare:0)+(event==='rush'?2:event==='snowday'&&origins[p.id]!=='snow'?1:0)-(id==='nightbus'?2:0));
+  const fare=(p,id,credit=prepaid[p.id])=>Math.max(1,D.types[origins[p.id]].fare+(delay[p.id]?T.delayFare:0)+(event==='rush'?2:event==='snowday'&&origins[p.id]!=='snow'?1:0)-(id==='nightbus'?2:0)-(credit?2:0));
   function changes(p,c) {
-    const d={...c.delta};if(c.kind==='trip')Object.assign(d,{dialect:23,love:c.id==='homebound'?13:10,cash:-fare(p,c.id),visits:1});return d;
+    const d={...c.delta},link=D.links[c.id];
+    if(link&&previousCard?.actor===p.id&&previousCard.kind===link.from)for(const [k,v] of Object.entries(link.bonus))d[k]=(d[k]||0)+v;
+    if(c.kind==='trip'){
+     Object.assign(d,{dialect:c.id==='stamp'?17:23,love:c.id==='homebound'?13:c.id==='stamp'?8:10,cash:-fare(p,c.id),visits:1});
+     if(c.id==='stamp'&&p.resources.visits>0)d.adapt=6;
+    }return d;
   }
   const weather=(c,_,e)=>{
    const ps=c.state.players,previousFare=ps.map(p=>fare(p,'regular'));
@@ -51,20 +61,24 @@
   };
   function returnHome(c,ctx,e){
    const p=ctx.actor,card=e.id==='regular'?{id:'regular',kind:'trip',delta:{}}:defs[e.id];
-   const d=changes(p,card);lastFare=-d.cash;
+   const d=changes(p,card);lastFare=-d.cash;prepaid[p.id]=false;
    for(const [k,v] of Object.entries(d))c.addResource(p,k,v);
    c.setResource(p,'ap',0);if(e.id==='nightbus')fatigue[p.id]=true;
    tripFlag=p.id;
   }
-  for(const id of ['nightbus','homebound'])defs[id]={...defs[id],effects:[{op:'custom',handler:'returnHome',id}]};
+  for(const id of ['nightbus','homebound','stamp'])defs[id]={...defs[id],effects:[{op:'custom',handler:'returnHome',id}]};
+  const linked=(c,ctx,e)=>{const d=changes(ctx.actor,defs[e.id]);for(const [k,v] of Object.entries(d))c.addResource(ctx.actor,k,v);};
+  for(const id of Object.keys(D.links))defs[id]={...defs[id],effects:[{op:'custom',handler:'linked',id}]};
+  defs.envelope={...defs.envelope,effects:[...defs.envelope.effects,{op:'custom',handler:'reserveFare'}]};
+  const reserveFare=(c,ctx)=>{prepaid[ctx.actor.id]=true;};
   defs.interview={...defs.interview,effects:[...defs.interview.effects,{op:'custom',handler:'lateBroadcast'}]};
   const lateBroadcast=(c,ctx)=>{const other=c.opponentsOf(ctx.actor)[0];delay[other.id]=true;};
   const rules={
    resources:[resource('dialect',100,100),resource('adapt',0,100),resource('love',0,100),resource('cash',4,99),resource('ap',3,3),resource('visits',0,99)],
-   deckFor:id=>[...base,...base,'senior',...Array(4).fill(D.types[origins[id]].unique)],
+   deckFor:id=>[...firstHalf,...base,'senior',...Array(4).fill(D.types[origins[id]].unique)],
    environmentDeck:[...Object.keys(D.events),...Object.keys(D.events)],
    phases:[{id:'morning',actor:'environment',oncePerRound:true},{id:'action',actor:'current'}],initialHand:5,handLimit:5,
-   handlers:{weather,returnHome,lateBroadcast},winConditions:[{id:'arrival',check:judge}]
+   handlers:{weather,returnHome,lateBroadcast,linked,reserveFare},winConditions:[{id:'arrival',check:judge}]
   };
   core=E.createGame({seed,players:[{id:'you'},{id:'cpu'}],rules,cardDefs:defs});
   for(const p of core.state.players){
@@ -79,6 +93,7 @@
   function check(p,c) {
    if(core.state.over)return '対戦は終了しました';
    if(core.currentPlayer()!==p)return '相手の手番です';
+   if(c.id==='envelope'&&prepaid[p.id])return '積立済みです。次の帰省で使い切ります';
    if(c.kind==='trip'&&used>0)return '帰省は手番の最初にだけ選べます';
    if(c.kind==='trip'&&p.resources.cash<fare(p,c.id))return '運賃まであと'+(fare(p,c.id)-p.resources.cash)+'（所持金 '+p.resources.cash+'）';
    if(p.resources.ap<c.ap)return '行動力が足りません（必要 '+c.ap+'）';
@@ -99,7 +114,7 @@
     note(names[p.id]+'：手番終了で残った左端の'+(p.id==='you'?'《'+defs[leftover.defId].name+'》':'手札1枚')+'を入れ替え。');
    }
    while(p.zones.hand.length<T.hand){if(!p.zones.deck.length)recycle(p);if(!p.zones.deck.length)break;core.drawCards(p,1);}
-   used=0;tripFlag=null;core.advancePhase();
+   used=0;previousCard=null;tripFlag=null;core.advancePhase();
    if(!core.state.over&&core.currentPhase().id==='morning')core.advancePhase();
    if(!core.state.over){const next=core.currentPlayer();core.setResource(next,'ap',fatigue[next.id]?2:3);if(fatigue[next.id])note(names[next.id]+'：夜行バス疲れで行動力2');fatigue[next.id]=false;}
   }
@@ -112,9 +127,21 @@
   }
   function act(p,c,inst){
    let why=check(p,c);if(why)return {ok:false,reason:why};
-   const prev=snap();if(inst){let res=core.playCard(p.id,inst.uid);if(!res.ok)return res;}
+   const foe=core.opponentsOf(p)[0],foeR=foe.resources,foeCouldReturn=foeR.cash>=fare(foe,'regular')&&returnReady(foeR.love+10,foeR.visits+1);
+   const prev=snap(),link=D.links[c.id],connected=link&&previousCard?.actor===p.id&&link.from===previousCard.kind,paidSaving=c.kind==='trip'&&prepaid[p.id]?fare(p,c.id,false)-fare(p,c.id,true):0;
+   if(inst){let res=core.playCard(p.id,inst.uid);if(!res.ok)return res;}
    else core.applyEffect({op:'custom',handler:'returnHome',id:'regular'},p);
    core.checkWin();used++;note(names[p.id]+'《'+c.name+'》 '+describeDiff(prev));
+   if(connected){
+    const ds=Object.keys(link.bonus).map(k=>{const plain=Math.min(k==='cash'?99:100,prev[p.id][k]+(c.delta[k]||0));return [k,p.resources[k]-plain];}).filter(([,v])=>v>0);
+    if(ds.length)beat(p,'combo',link.name,'《'+previousCard.name+'》→《'+c.name+'》：連携分 '+ds.map(([k,v])=>D.metrics[k]+'＋'+v).join('・'));
+   }
+   if(c.id==='stamp'&&prev[p.id].visits>0&&p.resources.adapt>prev[p.id].adapt)beat(p,'combo','二枚目の途中下車印','帰省済みのスタンプ帳で適応＋'+(p.resources.adapt-prev[p.id].adapt)+'。');
+   if(paidSaving>0)beat(p,'combo','積立で改札を通過','この往復の運賃 '+(lastFare+paidSaving)+'→'+lastFare+'。');
+   if(c.kind==='trip'&&prev[p.id].dialect<=20&&p.resources.dialect>20&&!paidSaving&&c.id!=='stamp')beat(p,'power','ことばを持ち帰った', '帰省で方言 '+prev[p.id].dialect+'→'+p.resources.dialect+'（自然減の前）。');
+   if(foeCouldReturn&&result?.winner===p.id)beat(p,'comeback','凱旋列車のひとつ前で決着',names[foe.id]+'が普通列車で凱旋できる局面から、'+routes[result.route]+'で先着。');
+   previousCard={actor:p.id,kind:c.kind,name:c.name};
+   if(c.id==='envelope')note(names[p.id]+'：積立済み。次の帰省運賃−2（下限1）。');
    if(c.id==='interview')note('中継が延びた。'+names[core.opponentsOf(p)[0].id]+'：次の手番の帰省運賃 ＋'+T.delayFare+'（重複なし）');
    if(c.kind==='trip'){note('往復で1手番消費。運賃 '+lastFare+'。');tripFlag=null;if(!core.state.over)finishTurn();}
    return {ok:true};
@@ -134,6 +161,16 @@
    const w=style==='rise'?[2.9,.32,.35]:style==='pressure'?[.45,.38,1.9]:style==='dual'?[v.adapt<T.dualAdapt?1.65:.15,v.love<T.dualLove?1.6:.18,.25]:[.5,2,.2];
    let sc=w[0]*cl('adapt')+w[1]*cl('love')-w[2]*(d.oppDialect||0)+cl('dialect')*(v.dialect<=35?1.35:.12)+cl('cash')*(v.cash<4?1:.18);
    if(c.kind==='trip')sc-=8;
+   if(c.id==='envelope'&&(style==='return'||style==='dual'))sc+=3;
+   // Only the actor's own hand: look one card ahead for a link the remaining AP can pay.
+   if(c.ap===1&&v.ap>=3){
+    let pairRate=sc;for(const i of p.zones.hand){
+     const f=defs[i.defId],link=D.links[f.id];if(!link||link.from!==c.kind||f.ap>v.ap-c.ap)continue;
+     const gain=k=>Math.min((f.delta[k]||0)+(link.bonus[k]||0),Math.max(0,(k==='cash'?99:100)-v[k]-cl(k)));
+     const follow=w[0]*gain('adapt')+w[1]*gain('love')+(v.cash<4?1:.18)*gain('cash')+(v.dialect<=35?1.35:.12)*gain('dialect');
+     pairRate=Math.max(pairRate,(sc+follow)/Math.sqrt(c.ap+f.ap));
+    }sc=pairRate;
+   }
    // Only public resources: notice when a live broadcast can price a rival out of a regular-ticket win.
    if(c.id==='interview'){const foe=core.opponentsOf(p)[0],ticket=fare(foe,'regular');
     if(!delay[foe.id]&&returnReady(op.love+10,op.visits+1)&&op.cash>=ticket&&op.cash<ticket+T.delayFare)sc+=26;
@@ -155,13 +192,13 @@
   }
   function view(){
    const disp=p=>{const r=p.resources,ticket=fare(p,'regular');return {type:origins[p.id],resources:{...r},handCount:p.zones.hand.length,
-    regularFare:ticket,delayFare:delay[p.id]?T.delayFare:0,regularReturnInRange:!core.state.over&&r.cash>=ticket&&returnReady(r.love+10,r.visits+1)};};
-   let you=disp(player);you.hand=player.zones.hand.map(i=>{const c=defs[i.defId],reason=check(player,c);return {...c,id:c.id,uid:i.uid,delta:changes(player,c),ok:!reason,reason};});
+    prepaid:!!prepaid[p.id],regularFare:ticket,delayFare:delay[p.id]?T.delayFare:0,regularReturnInRange:!core.state.over&&r.cash>=ticket&&returnReady(r.love+10,r.visits+1)};};
+   let you=disp(player);you.hand=player.zones.hand.map(i=>{const c=defs[i.defId],reason=check(player,c);return {...c,id:c.id,uid:i.uid,linkedNow:!!D.links[c.id]&&previousCard?.actor==='you'&&previousCard.kind===D.links[c.id].from,delta:changes(player,c),ok:!reason,reason};});
    const why=check(player,regular),rival=disp(cpu);
    // The end button resolves natural decay before rotating the remaining hand.
    const rotateOnEnd=!core.state.over&&core.currentPlayer()===player&&player.resources.dialect>T.decay;
    const willRotate=rotateOnEnd&&you.hand.length?{name:you.hand[0].name,uid:you.hand[0].uid}:null;
-   return {seed,round:core.state.turn,active:core.currentPlayer().id,over:core.state.over,result:result?{...result}:null,event:defs[event],morningChanges:morningChanges.map(c=>({...c})),willRotate,you,rival,profile,used,legal:{trip:{ok:!why,reason:why,fare:fare(player,'regular'),delta:changes(player,regular)}},log:[...journal]};
+   return {moment:lastMoment?{...lastMoment}:null,seed,round:core.state.turn,active:core.currentPlayer().id,over:core.state.over,result:result?{...result}:null,event:defs[event],morningChanges:morningChanges.map(c=>({...c})),willRotate,you,rival,profile,used,legal:{trip:{ok:!why,reason:why,fare:fare(player,'regular'),delta:changes(player,regular)}},log:[...journal]};
   }
   return {core,view,play:uid=>byUid(player,uid),trip:()=>act(player,regular),end:()=>{if(core.state.over||core.currentPlayer()!==player)return {ok:false,reason:'手番外です'};finishTurn();return {ok:true};},cpuTurn:()=>autoTurn(cpu,profile),autoHuman:style=>autoTurn(player,style||'rise')};
  }
