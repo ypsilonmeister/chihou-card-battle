@@ -15,7 +15,48 @@ test('unfunded fare & unavailable actions are no-ops',()=>{const m=make(),p=m.co
 test('a card, even a one-AP one, precludes any return trip on same turn',()=>{const m=make(),p=m.core.playerById('you');p.resources.cash=30;const id=give(m,'nightbus');assert(m.play(give(m,'voice')).ok);const before=m.view();assert(!m.trip().ok);assert(!m.play(id).ok);assert.deepEqual(m.view(),before);});
 test('full turn trip pays once, raises love+visits, includes own decay and allows opponent normal turn',()=>{const m=make(),p=m.core.playerById('you');p.resources.cash=30;p.resources.dialect=45;const pre=m.view(),fare=pre.legal.trip.fare;assert(m.trip().ok);assert.equal(m.view().active,'cpu');assert.equal(p.resources.cash,30-fare);assert.equal(p.resources.visits,1);assert.equal(p.resources.love,pre.you.resources.love+10);assert.equal(p.resources.dialect,45+23-A.T.decay);assert(!m.end().ok);assert(m.cpuTurn().ok);assert.equal(m.view().round,2);});
 test('night bus discounts fare but next own turn only grants two action points',()=>{const m=make(),p=m.core.playerById('you');p.resources.cash=20;const id=give(m,'nightbus');const d=m.view().you.hand.find(c=>c.uid===id);assert.equal(d.delta.cash,-(m.view().legal.trip.fare-2));m.play(id);m.cpuTurn();assert.equal(p.resources.ap,2);});
-test('fresh return needed: reaching target love away from home is not an ending',()=>{const m=make(),p=m.core.playerById('you');p.resources.love=A.T.return-1;p.resources.cash=50;assert(m.play(give(m,'festival')).ok);assert(!m.view().over);m.end();m.cpuTurn();assert(m.trip().ok);assert.deepEqual(m.view().result,{winner:'you',route:'return'});});
+test('fresh return needed: reaching target love away from home is not an ending',()=>{const m=make(),p=m.core.playerById('you');p.resources.visits=1;p.resources.love=A.T.return-1;p.resources.cash=50;assert(m.play(give(m,'festival')).ok);assert(!m.view().over);m.end();m.cpuTurn();assert(m.trip().ok);assert.deepEqual(m.view().result,{winner:'you',route:'return'});});
+test('the first visit is a full trip, not a triumphant return even with 60 love; only the next arrival can win',()=>{
+ const m=make(),p=m.core.playerById('you');Object.assign(p.resources,{love:A.T.return,cash:40});
+ assert(m.trip().ok);assert(!m.view().over);assert.equal(p.resources.visits,1);assert.equal(m.view().active,'cpu');
+ assert(m.cpuTurn().ok);assert(!m.view().over);assert(m.trip().ok);assert.equal(p.resources.visits,2);
+ assert.deepEqual(m.view().result,{winner:'you',route:'return'});
+});
+test('return love threshold includes the current ticket, but one love short never wins',()=>{
+ for(const [card,gain] of [['regular',10],['nightbus',10],['homebound',13]]) for(const margin of [-1,0]){
+  const m=make(),p=m.core.playerById('you');Object.assign(p.resources,{visits:1,love:A.T.return-gain+margin,cash:40});
+  assert((card==='regular'?m.trip():m.play(give(m,card))).ok);assert.equal(p.resources.love,A.T.return+margin);
+  if(margin===0)assert.deepEqual(m.view().result,{winner:'you',route:'return'});else assert(!m.view().over);
+ }
+});
+test('public rival warning ignores hidden cards and has exact boundaries for ordinary fare, visits and love',()=>{
+ const m=make(),rival=m.core.playerById('cpu'),r=rival.resources;
+ m.core.applyEffect({op:'custom',handler:'weather',id:'rush'},rival);
+ const fare=D.types.sea.fare+2;
+ for(const [cash,visits,love,expected] of [[fare,1,50,true],[fare,1,49,false],[fare-1,1,50,false],[fare,0,100,false]]){
+  Object.assign(r,{cash,visits,love});assert.equal(m.view().rival.regularReturnInRange,expected);
+  m.core.giveCard('cpu','nightbus');m.core.giveCard('cpu','homebound');assert.equal(m.view().rival.regularReturnInRange,expected);
+ }
+ Object.assign(r,{cash:fare,visits:1,love:50});m.core.state.over=true;assert(!m.view().rival.regularReturnInRange);
+});
+test('the second seat gets one starting fare before the first morning event for all origins',()=>{
+ for(const type of Object.keys(D.types))for(let seed=1;seed<30;seed++){
+  const m=make({seed,type,cpuType:type}),v=m.view(),change=({rent:-1,bonus:2})[v.event.id]||0;
+  assert.equal(v.you.resources.cash,D.types[type].cash+change);assert.equal(v.rival.resources.cash,v.you.resources.cash+A.T.secondFareBonus);
+ }
+});
+test('hometown rival starts preparing a first return at 20 love, without spending a whole turn for one below it',()=>{
+ for(const [love,expected] of [[19,0],[20,1]]){
+  const m=make({profile:'return'});m.end();const p=m.core.playerById('cpu');p.zones.hand=[];m.core.giveCard('cpu','festival');
+  Object.assign(p.resources,{dialect:90,ap:3,love,cash:30,visits:0});assert(m.cpuTurn().ok);assert.equal(p.resources.visits,expected);
+ }
+});
+test('suburban last train still advances two routes together without a dialect loss',()=>{
+ const m=make({type:'suburb'}),p=m.core.playerById('you'),before={...p.resources};
+ assert(m.play(give(m,'local')).ok);
+ assert.equal(p.resources.adapt,before.adapt+6);assert.equal(p.resources.love,before.love+3);
+ assert.equal(p.resources.ap,before.ap-2);assert.equal(p.resources.dialect,before.dialect);
+});
 test('resolve a full card, then terminal priority; nothing after terminal',()=>{const m=make(),p=m.core.playerById('you');p.resources.adapt=59;p.resources.dialect=5;assert(m.play(give(m,'speech')).ok);assert.deepEqual(m.view().result,{winner:'cpu',route:'dialect'});const v=m.view();assert(!m.end().ok);assert(!m.trip().ok);assert(!m.cpuTurn().ok);assert.deepEqual(m.view(),v);});
 test('one shared morning can cause a true simultaneous loss',()=>{const m=make(),a=m.core.playerById('you'),b=m.core.playerById('cpu');a.resources.dialect=b.resources.dialect=5;m.core.applyEffect({op:'custom',handler:'weather',id:'broadcast'},a);m.core.checkWin();assert.deepEqual(m.view().result,{winner:'draw',route:'dialect'});});
 test('return 0 cash when fare > funds; effects cannot take cash below zero',()=>{const m=make(),p=m.core.playerById('you');p.resources.cash=1;const id=give(m,'taste');const v=m.view();assert.match(v.you.hand.find(c=>c.uid===id).reason,/帰省費/);assert(!m.play(id).ok);assert.deepEqual(m.view(),v);});
