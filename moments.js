@@ -1,7 +1,7 @@
 /* Local language for public, settled changes. The common engine owns display only. */
 (function(root,factory){const node=typeof module!=='undefined'&&module.exports;const api=factory((node?require('./game.js'):root.Chihou).T);if(node)module.exports=api;else root.ChihouMoments=api;})(globalThis,T=>{
  'use strict';
- const label={you:'自分',rival:'相手'},keys={dialect:'方言',adapt:'適応',love:'地元愛',visits:'帰省回数',cash:'帰省費'};
+ const label={you:'自分',rival:'相手'},keys={dialect:'方言',adapt:'適応',love:'地元愛',visits:'帰省回数',cash:'所持金'};
  function describe(before,after,kind){
   if(!before||!after||after.over)return null;
   const actor=kind==='cpu'?'rival':'you',other=actor==='you'?'rival':'you',sent=label[actor],turn=kind==='cpu'?'相手の手番と次の朝刊を解決した後の値。':'';

@@ -6,3 +6,19 @@
 .returnwarning{display:inline-block;margin-top:4px;padding:2px 6px;border:1px solid #904a35;border-radius:3px;background:#fae4c9;color:#802e21;font-weight:700;font-size:11px}
 
 :root{--cb-feedback-bg:#192e49;--cb-feedback-ink:#fff4d9;--cb-feedback-good:#9cd5b9;--cb-feedback-warning:#f8c566}.delayfare{margin-inline-start:2px;background:#f2debc}
+
+/* Ticket-office readouts stay in the board, never over the riders' names or gauges. */
+:root{--cb-chip-warning:#7b3516;--cb-chip-bg:#fff7df;--cb-chip-border:#aa9872}.rider .cb-readout{margin-top:.25rem}#cardReadout{--cb-readout-size:.85rem}
+#morningApplied{font-size:11px;color:#48584c}#trip small{display:block;font-size:11px;font-weight:600}
+#trip:disabled{opacity:1;color:#666254}.boardline{flex-wrap:wrap}.boardline #feedbackSlot{flex:1;min-width:0}
+#feedbackSlot:not(:has(.cb-feedback:not([hidden]))){display:none}
+.boardline:has(.cb-feedback:not([hidden])) .headline{display:none}
+#feedbackSlot .cb-feedback{position:static;width:auto;max-width:none;z-index:auto;margin:0}
+#feedbackSlot .cb-feedback__panel{padding:4px 7px;box-shadow:none}
+#nextLoss{flex:1;min-width:0;text-align:center;line-height:1.4}
+@media(max-width:650px){#morningApplied{grid-column:2;font-size:10px}.foot button{flex:none}.boardline{gap:4px}.boardline .cb-feedback__detail{font-size:11px}.boardline .cb-feedback__title{font-size:13px}.boardline .cb-feedback__change{font-size:10px}}
+@media(max-width:650px) and (max-height:780px){
+ .art{height:36px}.controls button{padding-block:3px}.hand .playing strong{min-height:2.4em}
+ .boardline .cb-feedback__panel{padding:2px 5px;gap:0}.boardline .cb-feedback__detail{line-height:1.25}
+ .boardline .badge{padding-inline:4px}.routelegend{margin-top:0}
+}
